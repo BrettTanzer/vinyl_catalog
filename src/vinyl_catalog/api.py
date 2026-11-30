@@ -1,0 +1,1189 @@
+"""Local FastAPI boundary for the Vinyl Catalog service."""
+
+from contextlib import asynccontextmanager
+import logging
+import os
+import re
+from pathlib import Path
+from typing import Annotated, Iterator, Literal, Optional, Union
+
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .database import database_connection, open_database
+from .service import (
+    CatalogError,
+    CatalogService,
+    ConflictError,
+    ProtectedDeletionError,
+    RecordNotFoundError,
+    ValidationError,
+)
+
+
+logger = logging.getLogger(__name__)
+
+Grade = Literal["M", "NM", "VG+", "VG", "G+", "G", "F", "P"]
+PlayableStatus = Literal["playable", "sealed", "do_not_play", "damaged", "unknown"]
+TransitionType = Literal[
+    "standard_gap", "short_gap", "continuous", "fade", "spoken", "applause", "unknown"
+]
+IdentifierEntityType = Literal["artist", "album", "release", "side", "track"]
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class ValidationIssue(ResponseModel):
+    location: str
+    message: str
+    type: str
+
+
+class ErrorDetail(ResponseModel):
+    code: str
+    message: str
+    details: list[ValidationIssue] = Field(default_factory=list)
+
+
+class ErrorResponse(ResponseModel):
+    error: ErrorDetail
+
+
+class HealthResponse(ResponseModel):
+    status: Literal["ok"]
+    database: Literal["available"]
+    schema_version: int
+
+
+class LocationResponse(ResponseModel):
+    location_id: str
+    name: str
+    location_type: str
+    description: Optional[str] = None
+    created_at: str
+
+
+class ArtistAliasCreate(RequestModel):
+    alias_name: str
+
+
+class ArtistAliasResponse(ResponseModel):
+    artist_alias_id: str
+    artist_id: str
+    alias_name: str
+
+
+class ArtistCreate(RequestModel):
+    canonical_name: str
+    artist_type: str
+    sort_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ArtistUpdate(RequestModel):
+    canonical_name: Optional[str] = None
+    artist_type: Optional[str] = None
+    sort_name: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class IdentifierResponse(ResponseModel):
+    identifier_id: str
+    entity_type: str
+    entity_id: str
+    identifier_type: str
+    value: str
+    source: str
+    notes: Optional[str] = None
+    created_at: str
+
+
+class ImageResponse(ResponseModel):
+    image_id: str
+    album_id: Optional[str] = None
+    copy_id: Optional[str] = None
+    local_file_ref: Optional[str] = None
+    external_url: Optional[str] = None
+    is_primary: bool
+
+
+class ArtistResponse(ResponseModel):
+    artist_id: str
+    canonical_name: str
+    sort_name: Optional[str] = None
+    artist_type: str
+    notes: Optional[str] = None
+    created_at: str
+    updated_at: str
+    aliases: list[ArtistAliasResponse] = Field(default_factory=list)
+    identifiers: list[IdentifierResponse] = Field(default_factory=list)
+
+
+class ArtistCreditInput(RequestModel):
+    artist_id: str
+    role: Optional[str] = None
+    credited_name: Optional[str] = None
+
+
+class ArtistCreditsUpdate(RequestModel):
+    artists: list[ArtistCreditInput] = Field(
+        description="Ordered credits; list order becomes the catalog position."
+    )
+
+
+class ArtistCreditResponse(ResponseModel):
+    artist_id: str
+    role: Optional[str] = None
+    credited_name: Optional[str] = None
+    position: int
+    artist: ArtistResponse
+
+
+class AlbumCreate(RequestModel):
+    title: str
+
+
+class AlbumUpdate(RequestModel):
+    title: Optional[str] = None
+
+
+class AlbumResponse(ResponseModel):
+    album_id: str
+    title: str
+    artists: list[ArtistCreditResponse] = Field(default_factory=list)
+    identifiers: list[IdentifierResponse] = Field(default_factory=list)
+    images: list[ImageResponse] = Field(default_factory=list)
+
+
+class ReleaseCreate(RequestModel):
+    release_description: Optional[str] = None
+
+
+class ReleaseUpdate(RequestModel):
+    release_description: Optional[str] = None
+
+
+class ReleaseResponse(ResponseModel):
+    release_id: str
+    album_id: str
+    release_description: Optional[str] = None
+    identifiers: list[IdentifierResponse] = Field(default_factory=list)
+
+
+class CopyCreate(RequestModel):
+    media_grade: Optional[Grade] = None
+    sleeve_grade: Optional[Grade] = None
+    media_condition_notes: Optional[str] = None
+    sleeve_condition_notes: Optional[str] = None
+    sealed: StrictBool = False
+    playable_status: PlayableStatus = "unknown"
+    location_id: Optional[str] = None
+    loaned_to: Optional[str] = None
+    loaned_at: Optional[str] = Field(
+        default=None,
+        description="Optional UTC ISO-8601 timestamp ending in Z.",
+    )
+    loan_notes: Optional[str] = None
+
+
+class CopyUpdate(RequestModel):
+    media_grade: Optional[Grade] = None
+    sleeve_grade: Optional[Grade] = None
+    media_condition_notes: Optional[str] = None
+    sleeve_condition_notes: Optional[str] = None
+    sealed: Optional[StrictBool] = None
+    playable_status: Optional[PlayableStatus] = None
+    location_id: Optional[str] = None
+    loaned_to: Optional[str] = None
+    loaned_at: Optional[str] = Field(
+        default=None,
+        description="Optional UTC ISO-8601 timestamp ending in Z.",
+    )
+    loan_notes: Optional[str] = None
+
+
+class CopyResponse(ResponseModel):
+    copy_id: str
+    vinyl_id: str
+    release_id: str
+    media_grade: Optional[str] = None
+    sleeve_grade: Optional[str] = None
+    media_condition_notes: Optional[str] = None
+    sleeve_condition_notes: Optional[str] = None
+    sealed: bool
+    playable_status: str
+    location_id: Optional[str] = None
+    loaned_to: Optional[str] = None
+    loaned_at: Optional[str] = None
+    loan_notes: Optional[str] = None
+    images: list[ImageResponse] = Field(default_factory=list)
+
+
+class CopyDetailResponse(CopyResponse):
+    location: Optional[LocationResponse] = None
+
+
+class DiscCreate(RequestModel):
+    disc_number: Optional[int] = Field(default=None, gt=0)
+
+
+class DiscUpdate(RequestModel):
+    disc_number: Optional[int] = Field(default=None, gt=0)
+
+
+class DiscResponse(ResponseModel):
+    disc_id: str
+    release_id: str
+    disc_number: int
+
+
+class SideCreate(RequestModel):
+    side_label: str
+    position: Optional[int] = Field(default=None, gt=0)
+
+
+class SideUpdate(RequestModel):
+    side_label: Optional[str] = None
+    position: Optional[int] = Field(default=None, gt=0)
+
+
+class SideResponse(ResponseModel):
+    side_id: str
+    disc_id: str
+    side_label: str
+    position: int
+    identifiers: list[IdentifierResponse] = Field(default_factory=list)
+
+
+class TrackCreate(RequestModel):
+    title: str
+    position: Optional[int] = Field(default=None, gt=0)
+    printed_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Printed duration in milliseconds."
+    )
+    catalog_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Catalog duration in milliseconds."
+    )
+    verified_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Independently verified duration in milliseconds."
+    )
+    transition_type: Optional[TransitionType] = None
+    transition_notes: Optional[str] = None
+
+
+class TrackUpdate(RequestModel):
+    title: Optional[str] = None
+    position: Optional[int] = Field(default=None, gt=0)
+    printed_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Printed duration in milliseconds."
+    )
+    catalog_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Catalog duration in milliseconds."
+    )
+    verified_duration_ms: Optional[int] = Field(
+        default=None, ge=0, description="Independently verified duration in milliseconds."
+    )
+    transition_type: Optional[TransitionType] = None
+    transition_notes: Optional[str] = None
+
+
+class TrackResponse(ResponseModel):
+    track_id: str
+    side_id: str
+    position: int
+    title: str
+    printed_duration_ms: Optional[int] = Field(
+        description="Printed duration in milliseconds."
+    )
+    catalog_duration_ms: Optional[int] = Field(
+        description="Catalog duration in milliseconds."
+    )
+    verified_duration_ms: Optional[int] = Field(
+        description="Independently verified duration in milliseconds."
+    )
+    transition_type: Optional[str] = None
+    transition_notes: Optional[str] = None
+    artists: list[ArtistCreditResponse] = Field(default_factory=list)
+    identifiers: list[IdentifierResponse] = Field(default_factory=list)
+
+
+class SideRecordResponse(SideResponse):
+    tracks: list[TrackResponse] = Field(default_factory=list)
+
+
+class DiscRecordResponse(DiscResponse):
+    sides: list[SideRecordResponse] = Field(default_factory=list)
+
+
+class CatalogRecordResponse(ResponseModel):
+    copy_record: CopyResponse = Field(alias="copy")
+    location: Optional[LocationResponse] = None
+    release: ReleaseResponse
+    album: AlbumResponse
+    discs: list[DiscRecordResponse] = Field(default_factory=list)
+
+
+class IdentifierCreate(RequestModel):
+    entity_type: IdentifierEntityType
+    entity_id: str
+    identifier_type: str
+    value: str
+    source: str
+    notes: Optional[str] = None
+
+
+class IdentifierUpdate(RequestModel):
+    entity_type: Optional[IdentifierEntityType] = None
+    entity_id: Optional[str] = None
+    identifier_type: Optional[str] = None
+    value: Optional[str] = None
+    source: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ImageCreate(RequestModel):
+    local_file_ref: Optional[str] = None
+    external_url: Optional[str] = None
+    is_primary: StrictBool = False
+
+
+class ImageUpdate(RequestModel):
+    album_id: Optional[str] = None
+    copy_id: Optional[str] = None
+    local_file_ref: Optional[str] = None
+    external_url: Optional[str] = None
+    is_primary: Optional[StrictBool] = None
+
+
+class SearchResult(ResponseModel):
+    kind: Literal["copy", "album", "artist", "identifier"]
+    id: str
+    label: str
+    vinyl_id: Optional[str] = None
+    album_title: Optional[str] = None
+    entity_type: Optional[str] = None
+    entity_id: Optional[str] = None
+    identifier_type: Optional[str] = None
+    value: Optional[str] = None
+
+
+class SearchResponse(ResponseModel):
+    query: str
+    results: list[SearchResult]
+
+
+def get_catalog_service(request: Request) -> Iterator[CatalogService]:
+    with database_connection(
+        request.app.state.database_path, check_same_thread=False
+    ) as connection:
+        yield CatalogService(connection)
+
+
+def _error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    details: Optional[list[dict[str, str]]] = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "details": details or [],
+            }
+        },
+    )
+
+
+def _album_detail(service: CatalogService, album_id: str) -> dict:
+    album = service.get_album(album_id)
+    album["artists"] = service.list_album_artists(album_id)
+    for credit in album["artists"]:
+        artist = credit["artist"]
+        artist["identifiers"] = service.list_identifiers("artist", artist["artist_id"])
+    album["identifiers"] = service.list_identifiers("album", album_id)
+    album["images"] = service.list_images("album", album_id)
+    return album
+
+
+def _artist_detail(service: CatalogService, artist_id: str) -> dict:
+    artist = service.get_artist(artist_id)
+    artist["aliases"] = service.list_artist_aliases(artist_id)
+    artist["identifiers"] = service.list_identifiers("artist", artist_id)
+    return artist
+
+
+def _release_detail(service: CatalogService, release_id: str) -> dict:
+    release = service.get_release(release_id)
+    release["identifiers"] = service.list_identifiers("release", release_id)
+    return release
+
+
+def _track_detail(service: CatalogService, track_id: str) -> dict:
+    track = service.get_track(track_id)
+    track["artists"] = service.list_track_artists(track_id)
+    for credit in track["artists"]:
+        artist = credit["artist"]
+        artist["identifiers"] = service.list_identifiers("artist", artist["artist_id"])
+    track["identifiers"] = service.list_identifiers("track", track_id)
+    return track
+
+
+def _copy_detail(service: CatalogService, copy_id: str) -> dict:
+    copy = service.get_copy(copy_id)
+    copy["images"] = service.list_images("copy", copy_id)
+    copy["location"] = (
+        service.get_location(copy["location_id"])
+        if copy["location_id"] is not None
+        else None
+    )
+    return copy
+
+
+def create_app(
+    database_path: Optional[Union[str, Path]] = None,
+) -> FastAPI:
+    """Create the API app; tests may supply an isolated database path."""
+    if database_path is None:
+        database_path = os.environ.get("VINYL_CATALOG_DB", "vinyl_catalog.db")
+    configured_path = database_path
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.database_path = configured_path
+        connection = open_database(configured_path)
+        connection.close()
+        try:
+            yield
+        finally:
+            app.state.database_path = None
+
+    app = FastAPI(
+        title="Vinyl Catalog API",
+        description="Local JSON API for cataloging a personal vinyl collection.",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+    router = APIRouter(
+        prefix="/api",
+        responses={
+            404: {"model": ErrorResponse, "description": "Catalog record not found."},
+            409: {"model": ErrorResponse, "description": "Catalog conflict."},
+            422: {"model": ErrorResponse, "description": "Invalid request."},
+            500: {"model": ErrorResponse, "description": "Unexpected server error."},
+        },
+    )
+    service_dep = Depends(get_catalog_service)
+
+    @app.exception_handler(RecordNotFoundError)
+    async def not_found_handler(_request: Request, _error: RecordNotFoundError):
+        return _error_response(404, "not_found", "The requested catalog record was not found.")
+
+    @app.exception_handler(ValidationError)
+    async def catalog_validation_handler(_request: Request, error: ValidationError):
+        return _error_response(422, "validation_error", str(error))
+
+    @app.exception_handler(ProtectedDeletionError)
+    async def protected_delete_handler(
+        _request: Request, _error: ProtectedDeletionError
+    ):
+        return _error_response(
+            409, "protected_deletion", "The record is still referenced by catalog data."
+        )
+
+    @app.exception_handler(ConflictError)
+    async def conflict_handler(_request: Request, _error: ConflictError):
+        return _error_response(409, "conflict", "The operation conflicts with existing catalog data.")
+
+    @app.exception_handler(CatalogError)
+    async def catalog_error_handler(_request: Request, _error: CatalogError):
+        logger.exception("Catalog service operation failed", exc_info=_error)
+        return _error_response(500, "catalog_error", "The catalog operation failed.")
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_handler(
+        _request: Request, error: RequestValidationError
+    ):
+        details = [
+            {
+                "location": ".".join(str(part) for part in item.get("loc", ())),
+                "message": str(item.get("msg", "Invalid request value")),
+                "type": str(item.get("type", "validation_error")),
+            }
+            for item in error.errors()
+        ]
+        return _error_response(
+            422, "request_validation_error", "The request is invalid.", details
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(_request: Request, error: StarletteHTTPException):
+        code = "not_found" if error.status_code == 404 else "http_error"
+        message = "The requested resource was not found." if error.status_code == 404 else "The HTTP request failed."
+        return _error_response(error.status_code, code, message)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error_handler(_request: Request, error: Exception):
+        logger.exception("Unexpected API error", exc_info=error)
+        return _error_response(
+            500, "internal_error", "An unexpected server error occurred."
+        )
+
+    @router.get(
+        "/health",
+        response_model=HealthResponse,
+        summary="Check API and catalog readiness",
+    )
+    def health(service: CatalogService = service_dep):
+        metadata = service.get_catalog_metadata()
+        return {
+            "status": "ok",
+            "database": "available",
+            "schema_version": metadata["schema_version"],
+        }
+
+    @router.get(
+        "/locations",
+        response_model=list[LocationResponse],
+        summary="List catalog locations",
+    )
+    def locations(service: CatalogService = service_dep):
+        return service.list_locations()
+
+    @router.get(
+        "/search",
+        response_model=SearchResponse,
+        summary="Search catalog records",
+        description=(
+            "Search Album titles and Artist names. Exact Identifier lookup is "
+            "available when identifier_type is supplied."
+        ),
+    )
+    def search(
+        q: Annotated[str, Query(min_length=1, max_length=200)],
+        identifier_type: Optional[str] = None,
+        service: CatalogService = service_dep,
+    ):
+        results: list[dict] = []
+        if re.fullmatch(r"(?i)VINYL-[0-9]{4}", q):
+            try:
+                copy = service.get_copy_by_vinyl_id(q.upper())
+                aggregate = service.get_catalog_record(copy["vinyl_id"])
+                results.append(
+                    {
+                        "kind": "copy",
+                        "id": copy["copy_id"],
+                        "label": copy["vinyl_id"],
+                        "vinyl_id": copy["vinyl_id"],
+                        "album_title": aggregate["album"]["title"],
+                    }
+                )
+            except RecordNotFoundError:
+                pass
+
+        for album in service.search_albums_by_title(q):
+            results.append(
+                {"kind": "album", "id": album["album_id"], "label": album["title"]}
+            )
+        for artist in service.search_artists_by_name(q):
+            results.append(
+                {
+                    "kind": "artist",
+                    "id": artist["artist_id"],
+                    "label": artist["canonical_name"],
+                }
+            )
+        if identifier_type:
+            for identifier in service.search_identifiers(identifier_type, q):
+                results.append(
+                    {
+                        "kind": "identifier",
+                        "id": identifier["identifier_id"],
+                        "label": identifier["value"],
+                        "entity_type": identifier["entity_type"],
+                        "entity_id": identifier["entity_id"],
+                        "identifier_type": identifier["identifier_type"],
+                        "value": identifier["value"],
+                    }
+                )
+        results.sort(
+            key=lambda item: (
+                item["kind"],
+                item["label"].casefold(),
+                item["id"],
+            )
+        )
+        return {"query": q, "results": results}
+
+    @router.get(
+        "/records/{vinyl_id}",
+        response_model=CatalogRecordResponse,
+        summary="Retrieve a complete Copy record",
+    )
+    def get_record(vinyl_id: str, service: CatalogService = service_dep):
+        return service.get_catalog_record(vinyl_id)
+
+    @router.post(
+        "/artists",
+        response_model=ArtistResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Create an Artist",
+    )
+    def create_artist(body: ArtistCreate, service: CatalogService = service_dep):
+        artist = service.create_artist(**body.model_dump())
+        return _artist_detail(service, artist["artist_id"])
+
+    @router.get(
+        "/artists/{artist_id}",
+        response_model=ArtistResponse,
+        summary="Retrieve an Artist",
+    )
+    def get_artist(artist_id: str, service: CatalogService = service_dep):
+        return _artist_detail(service, artist_id)
+
+    @router.patch(
+        "/artists/{artist_id}",
+        response_model=ArtistResponse,
+        summary="Update an Artist",
+    )
+    def update_artist(
+        artist_id: str, body: ArtistUpdate, service: CatalogService = service_dep
+    ):
+        service.update_artist(artist_id, **body.model_dump(exclude_unset=True))
+        return _artist_detail(service, artist_id)
+
+    @router.get(
+        "/artists/{artist_id}/aliases",
+        response_model=list[ArtistAliasResponse],
+        summary="List Artist aliases",
+    )
+    def list_artist_aliases(
+        artist_id: str, service: CatalogService = service_dep
+    ):
+        return service.list_artist_aliases(artist_id)
+
+    @router.post(
+        "/artists/{artist_id}/aliases",
+        response_model=ArtistAliasResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add an Artist alias",
+    )
+    def create_artist_alias(
+        artist_id: str,
+        body: ArtistAliasCreate,
+        service: CatalogService = service_dep,
+    ):
+        return service.add_artist_alias(artist_id, body.alias_name)
+
+    @router.delete(
+        "/artists/{artist_id}/aliases/{alias_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Remove an Artist alias",
+    )
+    def delete_artist_alias(
+        artist_id: str, alias_id: str, service: CatalogService = service_dep
+    ):
+        service.remove_artist_alias(artist_id, alias_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.get(
+        "/artists",
+        response_model=list[ArtistResponse],
+        summary="Search Artists",
+    )
+    def search_artists(
+        q: Annotated[str, Query(min_length=1, max_length=200)],
+        service: CatalogService = service_dep,
+    ):
+        return [_artist_detail(service, row["artist_id"]) for row in service.search_artists_by_name(q)]
+
+    @router.post(
+        "/albums",
+        response_model=AlbumResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Create an Album",
+    )
+    def create_album(body: AlbumCreate, service: CatalogService = service_dep):
+        album = service.create_album(body.title)
+        return _album_detail(service, album["album_id"])
+
+    @router.get(
+        "/albums",
+        response_model=list[AlbumResponse],
+        summary="Search Albums by title",
+    )
+    def search_albums(
+        q: Annotated[str, Query(min_length=1, max_length=200)],
+        service: CatalogService = service_dep,
+    ):
+        return [_album_detail(service, row["album_id"]) for row in service.search_albums_by_title(q)]
+
+    @router.get(
+        "/albums/{album_id}",
+        response_model=AlbumResponse,
+        summary="Retrieve an Album and its credits",
+    )
+    def get_album(album_id: str, service: CatalogService = service_dep):
+        return _album_detail(service, album_id)
+
+    @router.patch(
+        "/albums/{album_id}",
+        response_model=AlbumResponse,
+        summary="Update an Album",
+    )
+    def update_album(
+        album_id: str, body: AlbumUpdate, service: CatalogService = service_dep
+    ):
+        service.update_album(album_id, **body.model_dump(exclude_unset=True))
+        return _album_detail(service, album_id)
+
+    @router.get(
+        "/albums/{album_id}/artists",
+        response_model=list[ArtistCreditResponse],
+        summary="List Album Artist credits",
+    )
+    def list_album_artists(album_id: str, service: CatalogService = service_dep):
+        credits = service.list_album_artists(album_id)
+        for credit in credits:
+            artist = credit["artist"]
+            artist["identifiers"] = service.list_identifiers(
+                "artist", artist["artist_id"]
+            )
+        return credits
+
+    @router.put(
+        "/albums/{album_id}/artists",
+        response_model=list[ArtistCreditResponse],
+        summary="Replace ordered Album Artist credits",
+    )
+    def set_album_artists(
+        album_id: str,
+        body: ArtistCreditsUpdate,
+        service: CatalogService = service_dep,
+    ):
+        credits = [item.model_dump() for item in body.artists]
+        result = service.set_album_artists(album_id, credits)
+        for credit in result:
+            artist = credit["artist"]
+            artist["identifiers"] = service.list_identifiers(
+                "artist", artist["artist_id"]
+            )
+        return result
+
+    @router.post(
+        "/albums/{album_id}/releases",
+        response_model=ReleaseResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Create a Release under an Album",
+    )
+    def create_release(
+        album_id: str,
+        body: ReleaseCreate,
+        service: CatalogService = service_dep,
+    ):
+        release = service.create_release(album_id, body.release_description)
+        return _release_detail(service, release["release_id"])
+
+    @router.get(
+        "/albums/{album_id}/releases",
+        response_model=list[ReleaseResponse],
+        summary="List Releases for an Album",
+    )
+    def list_releases(album_id: str, service: CatalogService = service_dep):
+        return [
+            _release_detail(service, release["release_id"])
+            for release in service.list_releases(album_id)
+        ]
+
+    @router.get(
+        "/releases/{release_id}",
+        response_model=ReleaseResponse,
+        summary="Retrieve a Release",
+    )
+    def get_release(release_id: str, service: CatalogService = service_dep):
+        return _release_detail(service, release_id)
+
+    @router.patch(
+        "/releases/{release_id}",
+        response_model=ReleaseResponse,
+        summary="Update a Release",
+    )
+    def update_release(
+        release_id: str, body: ReleaseUpdate, service: CatalogService = service_dep
+    ):
+        service.update_release(
+            release_id, **body.model_dump(exclude_unset=True)
+        )
+        return _release_detail(service, release_id)
+
+    @router.post(
+        "/releases/{release_id}/copies",
+        response_model=CopyResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Create a Copy and allocate its VINYL ID",
+    )
+    def create_copy(
+        release_id: str, body: CopyCreate, service: CatalogService = service_dep
+    ):
+        copy = service.create_copy(release_id, **body.model_dump())
+        copy["images"] = service.list_images("copy", copy["copy_id"])
+        return copy
+
+    @router.get(
+        "/releases/{release_id}/copies",
+        response_model=list[CopyResponse],
+        summary="List Copies for a Release",
+    )
+    def list_copies(release_id: str, service: CatalogService = service_dep):
+        copies = service.list_copies_for_release(release_id)
+        for copy in copies:
+            copy["images"] = service.list_images("copy", copy["copy_id"])
+        return copies
+
+    @router.get(
+        "/copies/{copy_id}",
+        response_model=CopyDetailResponse,
+        summary="Retrieve a Copy by internal ID",
+    )
+    def get_copy(copy_id: str, service: CatalogService = service_dep):
+        return _copy_detail(service, copy_id)
+
+    @router.patch(
+        "/copies/{copy_id}",
+        response_model=CopyDetailResponse,
+        summary="Update a Copy",
+    )
+    def update_copy(
+        copy_id: str, body: CopyUpdate, service: CatalogService = service_dep
+    ):
+        service.update_copy(copy_id, **body.model_dump(exclude_unset=True))
+        return _copy_detail(service, copy_id)
+
+    @router.delete(
+        "/copies/{copy_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete a Copy",
+        description="Copy deletion may fail with 409 when protected references remain.",
+    )
+    def delete_copy(copy_id: str, service: CatalogService = service_dep):
+        service.delete_copy(copy_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post(
+        "/releases/{release_id}/discs",
+        response_model=DiscResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add a Disc to a Release",
+    )
+    def create_disc(
+        release_id: str, body: DiscCreate, service: CatalogService = service_dep
+    ):
+        return service.create_disc(release_id, body.disc_number)
+
+    @router.get(
+        "/releases/{release_id}/discs",
+        response_model=list[DiscResponse],
+        summary="List Discs in catalog order",
+    )
+    def list_discs(release_id: str, service: CatalogService = service_dep):
+        return service.list_discs(release_id)
+
+    @router.get(
+        "/discs/{disc_id}",
+        response_model=DiscResponse,
+        summary="Retrieve a Disc",
+    )
+    def get_disc(disc_id: str, service: CatalogService = service_dep):
+        return service.get_disc(disc_id)
+
+    @router.patch(
+        "/discs/{disc_id}",
+        response_model=DiscResponse,
+        summary="Update a Disc",
+    )
+    def update_disc(
+        disc_id: str, body: DiscUpdate, service: CatalogService = service_dep
+    ):
+        return service.update_disc(disc_id, **body.model_dump(exclude_unset=True))
+
+    @router.delete(
+        "/discs/{disc_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete an empty Disc",
+    )
+    def delete_disc(disc_id: str, service: CatalogService = service_dep):
+        service.delete_disc(disc_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post(
+        "/discs/{disc_id}/sides",
+        response_model=SideResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add a Side to a Disc",
+    )
+    def create_side(
+        disc_id: str, body: SideCreate, service: CatalogService = service_dep
+    ):
+        return service.create_side(disc_id, body.side_label, body.position)
+
+    @router.get(
+        "/discs/{disc_id}/sides",
+        response_model=list[SideResponse],
+        summary="List Sides in catalog order",
+    )
+    def list_sides(disc_id: str, service: CatalogService = service_dep):
+        return [
+            _side_detail(service, side)
+            for side in service.list_sides(disc_id)
+        ]
+
+    @router.get(
+        "/sides/{side_id}",
+        response_model=SideResponse,
+        summary="Retrieve a Side",
+    )
+    def get_side(side_id: str, service: CatalogService = service_dep):
+        return _side_detail(service, service.get_side(side_id))
+
+    @router.patch(
+        "/sides/{side_id}",
+        response_model=SideResponse,
+        summary="Update a Side",
+    )
+    def update_side(
+        side_id: str, body: SideUpdate, service: CatalogService = service_dep
+    ):
+        side = service.update_side(side_id, **body.model_dump(exclude_unset=True))
+        return _side_detail(service, side)
+
+    @router.delete(
+        "/sides/{side_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete an empty Side",
+    )
+    def delete_side(side_id: str, service: CatalogService = service_dep):
+        service.delete_side(side_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post(
+        "/sides/{side_id}/tracks",
+        response_model=TrackResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add a Track to a Side",
+    )
+    def create_track(
+        side_id: str, body: TrackCreate, service: CatalogService = service_dep
+    ):
+        track = service.create_track(side_id, **body.model_dump())
+        return _track_detail(service, track["track_id"])
+
+    @router.get(
+        "/sides/{side_id}/tracks",
+        response_model=list[TrackResponse],
+        summary="List Tracks in catalog order",
+    )
+    def list_tracks(side_id: str, service: CatalogService = service_dep):
+        return [
+            _track_detail(service, track["track_id"])
+            for track in service.list_tracks(side_id)
+        ]
+
+    @router.get(
+        "/tracks/{track_id}",
+        response_model=TrackResponse,
+        summary="Retrieve a Track",
+    )
+    def get_track(track_id: str, service: CatalogService = service_dep):
+        return _track_detail(service, service.get_track(track_id)["track_id"])
+
+    @router.patch(
+        "/tracks/{track_id}",
+        response_model=TrackResponse,
+        summary="Update a Track",
+    )
+    def update_track(
+        track_id: str, body: TrackUpdate, service: CatalogService = service_dep
+    ):
+        service.update_track(track_id, **body.model_dump(exclude_unset=True))
+        return _track_detail(service, track_id)
+
+    @router.delete(
+        "/tracks/{track_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete a Track",
+    )
+    def delete_track(track_id: str, service: CatalogService = service_dep):
+        service.delete_track(track_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.get(
+        "/tracks/{track_id}/artists",
+        response_model=list[ArtistCreditResponse],
+        summary="List Track Artist credits",
+    )
+    def list_track_artists(track_id: str, service: CatalogService = service_dep):
+        return _track_detail(service, track_id)["artists"]
+
+    @router.put(
+        "/tracks/{track_id}/artists",
+        response_model=list[ArtistCreditResponse],
+        summary="Replace ordered Track Artist credits",
+    )
+    def set_track_artists(
+        track_id: str,
+        body: ArtistCreditsUpdate,
+        service: CatalogService = service_dep,
+    ):
+        result = service.set_track_artists(
+            track_id, [item.model_dump() for item in body.artists]
+        )
+        for credit in result:
+            artist = credit["artist"]
+            artist["identifiers"] = service.list_identifiers(
+                "artist", artist["artist_id"]
+            )
+        return result
+
+    @router.get(
+        "/identifiers",
+        response_model=list[IdentifierResponse],
+        summary="List Identifiers for a catalog entity",
+    )
+    def list_identifiers(
+        entity_type: IdentifierEntityType,
+        entity_id: str,
+        service: CatalogService = service_dep,
+    ):
+        return service.list_identifiers(entity_type, entity_id)
+
+    @router.post(
+        "/identifiers",
+        response_model=IdentifierResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add a generic Identifier",
+    )
+    def create_identifier(
+        body: IdentifierCreate, service: CatalogService = service_dep
+    ):
+        return service.add_identifier(**body.model_dump())
+
+    @router.patch(
+        "/identifiers/{identifier_id}",
+        response_model=IdentifierResponse,
+        summary="Update an Identifier",
+    )
+    def update_identifier(
+        identifier_id: str,
+        body: IdentifierUpdate,
+        service: CatalogService = service_dep,
+    ):
+        return service.update_identifier(
+            identifier_id, **body.model_dump(exclude_unset=True)
+        )
+
+    @router.delete(
+        "/identifiers/{identifier_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete an Identifier",
+    )
+    def delete_identifier(
+        identifier_id: str, service: CatalogService = service_dep
+    ):
+        service.delete_identifier(identifier_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.get(
+        "/albums/{album_id}/images",
+        response_model=list[ImageResponse],
+        summary="List Album Image metadata",
+    )
+    def list_album_images(album_id: str, service: CatalogService = service_dep):
+        return service.list_images("album", album_id)
+
+    @router.post(
+        "/albums/{album_id}/images",
+        response_model=ImageResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add Album Image metadata",
+    )
+    def create_album_image(
+        album_id: str, body: ImageCreate, service: CatalogService = service_dep
+    ):
+        return service.create_image(album_id=album_id, **body.model_dump())
+
+    @router.get(
+        "/copies/{copy_id}/images",
+        response_model=list[ImageResponse],
+        summary="List Copy Image metadata",
+    )
+    def list_copy_images(copy_id: str, service: CatalogService = service_dep):
+        return service.list_images("copy", copy_id)
+
+    @router.post(
+        "/copies/{copy_id}/images",
+        response_model=ImageResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add Copy Image metadata",
+    )
+    def create_copy_image(
+        copy_id: str, body: ImageCreate, service: CatalogService = service_dep
+    ):
+        return service.create_image(copy_id=copy_id, **body.model_dump())
+
+    @router.patch(
+        "/images/{image_id}",
+        response_model=ImageResponse,
+        summary="Update Image metadata",
+    )
+    def update_image(
+        image_id: str, body: ImageUpdate, service: CatalogService = service_dep
+    ):
+        return service.update_image(
+            image_id, **body.model_dump(exclude_unset=True)
+        )
+
+    @router.put(
+        "/images/{image_id}/primary",
+        response_model=ImageResponse,
+        summary="Select an Image as primary",
+    )
+    def set_primary_image(image_id: str, service: CatalogService = service_dep):
+        return service.set_primary_image(image_id)
+
+    @router.delete(
+        "/images/{image_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        response_class=Response,
+        summary="Delete Image metadata only",
+    )
+    def delete_image(image_id: str, service: CatalogService = service_dep):
+        service.delete_image(image_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    app.include_router(router)
+    return app
+
+
+def _side_detail(service: CatalogService, side: dict) -> dict:
+    side["identifiers"] = service.list_identifiers("side", side["side_id"])
+    return side
+
+
+app = create_app()
