@@ -129,6 +129,34 @@ Copy location, grades, condition notes, sealed state, playable status, loan
 data, and personal photographs remain user-owned fields. `VINYL-####` values
 are allocated by `CatalogService`.
 
+## Mobile cataloging frontend
+
+The same-origin frontend is served by the existing FastAPI application:
+
+- HTML: `src/vinyl_catalog/static/index.html`
+- CSS: `src/vinyl_catalog/static/styles.css`
+- JavaScript: `src/vinyl_catalog/static/app.js`
+
+Start it from the repository root:
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:VINYL_CATALOG_DB = "vinyl_catalog.db"
+$env:DISCOGS_TOKEN = "your-local-token"
+python -m uvicorn vinyl_catalog.api:app --host 127.0.0.1 --port 8000
+```
+
+Open the cataloging workflow at
+[`http://127.0.0.1:8000/`](http://127.0.0.1:8000/). The API remains at
+`/api`, documentation at `/docs`, and the JSON schema at `/openapi.json`.
+Frontend assets are served locally from `/static`; browser JavaScript uses only
+relative `/api` URLs and never receives or sends the Discogs token.
+
+For a manual cataloging test, search by barcode, artist/title, or catalog
+number; select and optionally compare candidates; review release details and
+pressing questions; preview; enter Copy data; explicitly confirm; and open the
+complete imported record. Actual iPhone Safari testing is still required.
+
 Open the generated OpenAPI interface at
 [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs); the JSON schema is
 at `http://127.0.0.1:8000/openapi.json`. Duration fields are integer

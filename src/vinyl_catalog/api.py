@@ -9,7 +9,8 @@ from typing import Annotated, Iterator, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -1298,6 +1299,30 @@ def create_app(
     def delete_image(image_id: str, service: CatalogService = service_dep):
         service.delete_image(image_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    static_dir = Path(__file__).with_name("static")
+    if static_dir.is_dir():
+        app.mount(
+            "/static",
+            StaticFiles(directory=str(static_dir)),
+            name="vinyl-catalog-static",
+        )
+
+        def frontend_index():
+            return FileResponse(static_dir / "index.html")
+
+        app.add_api_route(
+            "/",
+            frontend_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
+        app.add_api_route(
+            "/catalog",
+            frontend_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
 
     @router.post("/cataloging/discogs/search/barcode")
     def discogs_search_barcode(body: DiscogsBarcodeSearch):
