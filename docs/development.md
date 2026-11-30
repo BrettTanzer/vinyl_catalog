@@ -81,6 +81,54 @@ layer at startup. Each request receives its own database connection and
 does not select a production Home Assistant path, and the bind/port shown are
 for local development only.
 
+## Discogs-assisted cataloging
+
+The read-only provider boundary is `src/vinyl_catalog/discogs.py`. The
+provider-neutral mapping, pressing comparison, preview, and import workflow is
+in `src/vinyl_catalog/cataloging.py`; both call through `CatalogService` for
+permanent catalog writes.
+
+Configure optional development access with environment variables:
+
+- `DISCOGS_TOKEN` - personal access token; never place a real value in source
+  control or commit it to an `.env` file.
+- `DISCOGS_USER_AGENT` - optional distinctive application User-Agent.
+- `DISCOGS_TIMEOUT_SECONDS` - optional bounded request timeout; defaults to
+  10 seconds.
+
+Example placeholder configuration in PowerShell:
+
+```powershell
+$env:DISCOGS_TOKEN = "your-local-token"
+$env:DISCOGS_USER_AGENT = "VinylCatalog/1.0 (local personal catalog)"
+$env:DISCOGS_TIMEOUT_SECONDS = "10"
+```
+
+Tests inject mocked HTTP responses and do not require a token or internet
+access. Authentication uses only the Discogs token header and the token is never
+included in API responses or provider exceptions. The HTTP client is read-only
+and uses the official `/database/search` and `/releases/{id}` endpoints. It
+does not retry indefinitely and parses Discogs rate-limit headers.
+
+Cataloging routes are under `/api/cataloging/discogs`:
+
+- `POST /search/barcode`
+- `POST /search/artist-title`
+- `POST /search/catalog-number`
+- `GET /releases/{release_id}`
+- `POST /compare`
+- `GET /releases/{release_id}/questions`
+- `POST /preview`
+- `POST /import`
+
+The workflow is search, select and compare, retrieve detail, preview, and only
+then perform an explicit confirmed import. Previews and searches create no
+catalog rows and do not allocate a VINYL ID. Provider duration is stored only
+as catalog duration; Discogs does not supply independently verified timing.
+Copy location, grades, condition notes, sealed state, playable status, loan
+data, and personal photographs remain user-owned fields. `VINYL-####` values
+are allocated by `CatalogService`.
+
 Open the generated OpenAPI interface at
 [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs); the JSON schema is
 at `http://127.0.0.1:8000/openapi.json`. Duration fields are integer

@@ -14,6 +14,26 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .database import database_connection, open_database
+from .discogs import (
+    DiscogsClient,
+    DiscogsError,
+    AuthenticationError,
+    MissingConfigurationError,
+    RateLimitError,
+    TimeoutError,
+    NetworkError,
+    NotFoundError,
+    MalformedResponseError,
+    ProviderUnavailableError,
+)
+from .cataloging import (
+    build_import_preview,
+    compare_releases,
+    generate_pressing_questions,
+    get_release_detail,
+    import_release,
+    search_candidates,
+)
 from .service import (
     CatalogError,
     CatalogService,
@@ -381,6 +401,47 @@ class SearchResponse(ResponseModel):
     results: list[SearchResult]
 
 
+class DiscogsBarcodeSearch(RequestModel):
+    barcode: str = Field(min_length=1)
+
+
+class DiscogsArtistTitleSearch(RequestModel):
+    artist: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+
+
+class DiscogsCatalogNumberSearch(RequestModel):
+    catalog_number: str = Field(min_length=1)
+    label: Optional[str] = None
+
+
+class DiscogsCompareRequest(RequestModel):
+    release_ids: list[int] = Field(min_length=1, max_length=10)
+
+
+class DiscogsImportCopy(RequestModel):
+    location_id: Optional[str] = None
+    media_grade: Optional[Grade] = None
+    sleeve_grade: Optional[Grade] = None
+    media_condition_notes: Optional[str] = None
+    sleeve_condition_notes: Optional[str] = None
+    sealed: StrictBool = False
+    playable_status: PlayableStatus = "unknown"
+    loaned_to: Optional[str] = None
+    loaned_at: Optional[str] = None
+    loan_notes: Optional[str] = None
+
+
+class DiscogsImportRequest(RequestModel):
+    release_id: int = Field(gt=0)
+    confirmed: StrictBool
+    copy_fields: DiscogsImportCopy = Field(alias="copy")
+
+
+class DiscogsPreviewRequest(RequestModel):
+    release_id: int = Field(gt=0)
+
+
 def get_catalog_service(request: Request) -> Iterator[CatalogService]:
     with database_connection(
         request.app.state.database_path, check_same_thread=False
@@ -453,6 +514,7 @@ def _copy_detail(service: CatalogService, copy_id: str) -> dict:
 
 def create_app(
     database_path: Optional[Union[str, Path]] = None,
+    discogs_client: Optional[DiscogsClient] = None,
 ) -> FastAPI:
     """Create the API app; tests may supply an isolated database path."""
     if database_path is None:
@@ -475,6 +537,7 @@ def create_app(
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.state.discogs_client = discogs_client
     router = APIRouter(
         prefix="/api",
         responses={
@@ -538,6 +601,65 @@ def create_app(
         logger.exception("Unexpected API error", exc_info=error)
         return _error_response(
             500, "internal_error", "An unexpected server error occurred."
+        )
+
+    def discogs_provider() -> DiscogsClient:
+        if app.state.discogs_client is None:
+            app.state.discogs_client = DiscogsClient()
+        return app.state.discogs_client
+
+    def provider_error_response(error: DiscogsError) -> JSONResponse:
+        if isinstance(error, MissingConfigurationError):
+            return _error_response(
+                503, error.code,
+                "Discogs integration is not configured.",
+            )
+        if isinstance(error, AuthenticationError):
+            return _error_response(
+                401, error.code,
+                "Discogs authentication failed.",
+            )
+        if isinstance(error, RateLimitError):
+            details = []
+            if error.retry_after:
+                details.append({
+                    "location": "header",
+                    "message": f"Retry after {error.retry_after}",
+                    "type": "rate_limit",
+                })
+            return _error_response(
+                429, error.code,
+                "Discogs request limit was reached.",
+                details,
+            )
+        if isinstance(error, NotFoundError):
+            return _error_response(
+                404, error.code,
+                "The Discogs release was not found.",
+            )
+        if isinstance(error, MalformedResponseError):
+            return _error_response(
+                502, error.code,
+                "Discogs returned a malformed response.",
+            )
+        if isinstance(error, TimeoutError):
+            return _error_response(
+                504, error.code,
+                "The Discogs request timed out.",
+            )
+        if isinstance(error, NetworkError):
+            return _error_response(
+                503, error.code,
+                "Could not connect to Discogs.",
+            )
+        if isinstance(error, ProviderUnavailableError):
+            return _error_response(
+                502, error.code,
+                "Discogs is unavailable.",
+            )
+        return _error_response(
+            502, error.code,
+            "The Discogs integration encountered a provider error.",
         )
 
     @router.get(
@@ -1176,6 +1298,97 @@ def create_app(
     def delete_image(image_id: str, service: CatalogService = service_dep):
         service.delete_image(image_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.post("/cataloging/discogs/search/barcode")
+    def discogs_search_barcode(body: DiscogsBarcodeSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "barcode",
+                {"barcode": body.barcode},
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/search/artist-title")
+    def discogs_search_artist_title(body: DiscogsArtistTitleSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "artist_title",
+                {"artist": body.artist, "title": body.title},
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/search/catalog-number")
+    def discogs_search_catalog_number(body: DiscogsCatalogNumberSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "catalog_number",
+                {
+                    "catalog_number": body.catalog_number,
+                    "label": body.label,
+                },
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.get("/cataloging/discogs/releases/{release_id}")
+    def discogs_release_detail(release_id: int):
+        try:
+            return get_release_detail(discogs_provider(), release_id)
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/compare")
+    def discogs_compare(body: DiscogsCompareRequest):
+        try:
+            details = [
+                get_release_detail(discogs_provider(), release_id)["detail"]
+                for release_id in body.release_ids
+            ]
+            return compare_releases(details)
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.get("/cataloging/discogs/releases/{release_id}/questions")
+    def discogs_pressing_questions(release_id: int):
+        try:
+            detail = get_release_detail(discogs_provider(), release_id)["detail"]
+            return {
+                "discogs_release_id": release_id,
+                "questions": generate_pressing_questions(detail),
+            }
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/preview")
+    def discogs_import_preview(body: DiscogsPreviewRequest):
+        try:
+            detail = get_release_detail(discogs_provider(), body.release_id)["detail"]
+            preview = build_import_preview(detail)
+            preview["requires_explicit_confirmation"] = True
+            return preview
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/import", status_code=status.HTTP_201_CREATED)
+    def discogs_import(
+        body: DiscogsImportRequest,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            detail = get_release_detail(discogs_provider(), body.release_id)["detail"]
+            return import_release(
+                service,
+                detail,
+                confirmation=body.confirmed is True,
+                copy_fields=body.copy_fields.model_dump(exclude_none=True),
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
 
     app.include_router(router)
     return app
