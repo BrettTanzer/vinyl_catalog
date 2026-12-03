@@ -288,4 +288,3 @@ class DiscogsClient:
             "detail": payload,
             "rate_limit": self._rate_limit_info(headers),
         }
-
