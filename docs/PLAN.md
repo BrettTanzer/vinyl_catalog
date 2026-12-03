@@ -5,7 +5,7 @@ Copilot: read this at the start of each session, work on the first unchecked ite
 Goal: turntable audio (A2D2 stream) plays through HomePods; the system detects vinyl audio, identifies album and track, keeps an authoritative catalog of Brett's ~200 records, and shows accurate Now Playing in HomeView with minimal manual interaction. NFC is paused/optional.
 
 Repos (local, under C:\Users\brettt\OneDrive\GitHub\):
-- vinyl_catalog: GitHub BrettTanzer/vinyl_catalog. main 7cca71d baseline; discogs-cataloging head 8c0cb66; working branch **pressing-identification** (from 8c0cb66).
+- vinyl_catalog: GitHub BrettTanzer/vinyl_catalog. Phase 1 merged to main via PR #1 (merge commit 548293a); implementation branch: `pressing-identification`.
 - vinyl_listener: fork BrettTanzer/vinyl_listener. main v1.6.1; branch rms-diagnostics (v1.6.2).
 
 ## Decisions (locked 2026-12-02)
@@ -16,7 +16,7 @@ Repos (local, under C:\Users\brettt\OneDrive\GitHub\):
 5. **Optional Refine Pressing.** A candidate-comparison engine on the Copy page asks at most 1–2 high-value questions with answer choices from the candidates. "Not sure" never eliminates a candidate. Play evidence (tracklist/track count) also eliminates editions. Outcomes: Exact / Probable / Unresolved.
 6. Exact / Probable / Unresolved stay distinct; Unresolved is a successful outcome.
 
-## Phase 1: Catalog album-first (repo vinyl_catalog, branch pressing-identification)
+## Phase 1: Catalog album-first (repo vinyl_catalog; complete on main)
 Details: docs/NEXT_STEPS_album_first.md
 - [x] Single-candidate Select Physical Record fix committed and pushed (8c0cb66); 41 tests pass
 - [x] Bleach Discogs fixture captured: tests/fixtures/bleach_discogs.json (commit it with step 1.3)
@@ -27,7 +27,7 @@ Details: docs/NEXT_STEPS_album_first.md
 - [x] 1.5 Mobile UI: a collection-first home view supports searching/filtering copies by title, artist, location, and pressing status; cards show cover art, release year, and actions for detail, refinement, and confirmed deletion. Detail view supports location edits and refinement, with persistent Collection/Add navigation and an empty-collection onboarding action.
 - [x] 1.6 Retire the old single-release pressing questionnaire helper and endpoint
 - [x] 1.7 MusicBrainz duration fill (lookup by release/recording; respect rate limit 1 req/s; set a proper User-Agent); tests with recorded fixtures
-- [ ] 1.8 Merge to main when stable; update docs/architecture.md and the checkpoint
+- [x] 1.8 Merged to main via PR #1 (548293a); architecture and checkpoint updated
 
 ## Phase 2: Listener diagnostics (repo vinyl_listener)
 - [ ] 2.0 Brett rotates the exposed MQTT password (HA and add-on config) — required first
@@ -67,3 +67,4 @@ Details: docs/NEXT_STEPS_album_first.md
 - 2026-12-02: Completed step 1.2 locally: release imports preserve Discogs tracklists, disc/side ordering and duration values; catalog durations now store Discogs/MusicBrainz provenance, and migration 003 preserves prior timing values with unknown provenance left NULL. Measured values remain represented by `verified_duration_ms`. Full suite: 61 tests passed.
 - 2026-12-02: Completed step 1.6 locally: removed the obsolete single-release question generator and its API route; the candidate-comparison refinement flow remains. Full suite: 62 tests passed.
 - 2026-12-02: Completed step 1.7 locally: MusicBrainz lookup requires an exact album, artist, and ordered-tracklist match, respects the one-request-per-second limit, and fills only missing catalog durations. Added the record-page action, fixture-backed tests, provider error handling, and per-track timing/credit details. Full suite: 73 tests passed.
+- 2026-12-02: Completed step 1.8: PR #1 merged to main as 548293a. Verified the feature tip is contained in origin/main; full suite (73), frontend suite (9), browser checks, and diff checks passed. Updated the architecture and session checkpoints.

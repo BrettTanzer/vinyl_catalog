@@ -1,6 +1,7 @@
 # Next steps: album-first onboarding and Refine Pressing (Phase 1)
 
-Branch: `pressing-identification`. Tests: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v`
+Phase 1 was merged from `pressing-identification` to `main` via PR #1
+(merge commit `548293a`). Tests: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v`
 
 ## Where the code is today
 - `src/vinyl_catalog/cataloging.py`: Discogs search/mapping (`search_candidates`, `map_candidate`, `map_release_detail`, `map_tracklist`), `build_import_preview`, `import_release`. Pressing refinement compares candidates using `pressing.py`.

@@ -1,8 +1,9 @@
 # Vinyl Catalog Architecture
 
-**Status:** Planning specification  
+**Status:** Current architecture and implementation specification
 **Scope:** Canonical product, data, and deployment architecture  
-**Implementation status:** SQLite migrations through version 3, the
+**Implementation status:** Phase 1 is merged to `main` via PR #1
+(merge commit `548293a`). SQLite migrations through version 3, the
 `CatalogService`, the local FastAPI API, Discogs cataloging, conservative
 MusicBrainz reference-duration enrichment, and a mobile collection-management
 UI with album-first add, collection browse/search, location editing, pressing
