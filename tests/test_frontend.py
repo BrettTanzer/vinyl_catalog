@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from vinyl_catalog.api import create_app
+from vinyl_catalog.database import open_database
 from vinyl_catalog.discogs import DiscogsClient
 
 
@@ -91,6 +92,51 @@ class FrontendContractTests(unittest.TestCase):
         for phrase in prohibited:
             self.assertNotIn(phrase.lower(), combined)
 
+    def test_primary_candidate_action_and_state_contract(self):
+        html = self.client.get("/").text
+        javascript = self.client.get("/static/app.js").text
+
+        self.assertIn(
+            'id="select-physical-record"'
+            ' class="primary-button" disabled>Select Physical Record',
+            html,
+        )
+        self.assertNotIn('id="continue-candidate"', html)
+        self.assertIn("normalizeDiscogsReleaseId", javascript)
+        self.assertIn("selectPrimaryCandidate", javascript)
+        self.assertIn("clearCandidateSelection", javascript)
+        self.assertIn("canSelectPhysicalRecord", javascript)
+        self.assertIn("toggleComparisonCandidate", javascript)
+        self.assertIn(
+            'radio.name = "candidate-release"',
+            javascript,
+        )
+        self.assertIn(
+            'document.querySelector("#select-physical-record").disabled',
+            javascript,
+        )
+        self.assertIn(
+            "/api/cataloging/discogs/releases/${releaseId}",
+            javascript,
+        )
+
+    def test_candidate_selection_source_is_not_controlled_by_comparison(self):
+        javascript = self.client.get("/static/app.js").text
+        primary_section = javascript.split(
+            "function selectCandidate(releaseId)",
+            1,
+        )[1].split("function toggleComparison", 1)[0]
+        self.assertIn("selectPrimaryCandidate", primary_section)
+        self.assertIn("canSelectPhysicalRecord", primary_section)
+        self.assertNotIn("comparisonIds", primary_section)
+
+        toggle_section = javascript.split(
+            "function toggleComparison(releaseId)",
+            1,
+        )[1].split("async function fetchReleaseDetail", 1)[0]
+        self.assertIn("toggleComparisonCandidate", toggle_section)
+        self.assertNotIn("selectedReleaseId", toggle_section)
+
 
 class MockDiscogsClient(DiscogsClient):
     def __init__(self):
@@ -98,20 +144,36 @@ class MockDiscogsClient(DiscogsClient):
 
     def search(self, params):
         return {
-            "results": [{
-                "id": 123,
-                "title": "The Example Album",
-                "artist": "The Example Band",
-                "year": 1977,
-                "country": "US",
-                "label": ["Example Records"],
-                "catno": ["EXP-123"],
-                "format": ["LP", "Album"],
-                "barcode": ["123456789"],
-                "thumb": "https://example.test/cover.jpg",
-                "resource_url": "https://api.discogs.com/releases/123",
-                "master_id": 456,
-            }],
+            "results": [
+                {
+                    "id": 123,
+                    "title": "The Example Album",
+                    "artist": "The Example Band",
+                    "year": 1977,
+                    "country": "US",
+                    "label": ["Example Records"],
+                    "catno": ["EXP-123"],
+                    "format": ["LP", "Album"],
+                    "barcode": ["123456789"],
+                    "thumb": "https://example.test/cover.jpg",
+                    "resource_url": "https://api.discogs.com/releases/123",
+                    "master_id": 456,
+                },
+                {
+                    "id": 124,
+                    "title": "The Example Album",
+                    "artist": "The Example Band",
+                    "year": 1982,
+                    "country": "UK",
+                    "label": ["Example Records"],
+                    "catno": ["EXP-124"],
+                    "format": ["LP", "Reissue"],
+                    "barcode": ["987654321"],
+                    "thumb": None,
+                    "resource_url": "https://api.discogs.com/releases/124",
+                    "master_id": 456,
+                },
+            ],
             "rate_limit": {},
         }
 
@@ -165,6 +227,7 @@ class FrontendWorkflowE2ETests(unittest.TestCase):
             json={"barcode": "123456789"},
         )
         self.assertEqual(search.status_code, 200)
+        self.assertEqual(len(search.json()["candidates"]), 2)
         candidate = search.json()["candidates"][0]
         release_id = candidate["discogs_release_id"]
 
@@ -177,6 +240,26 @@ class FrontendWorkflowE2ETests(unittest.TestCase):
         )
         self.assertEqual(questions.status_code, 200)
 
+        connection = open_database(self.database_path)
+        try:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM copy").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM release").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT last_allocated FROM vinyl_id_sequence "
+                    "WHERE sequence_key = 'copy_vinyl'"
+                ).fetchone()[0],
+                0,
+            )
+        finally:
+            connection.close()
+
         preview = self.client.post(
             "/api/cataloging/discogs/preview",
             json={"release_id": release_id},
@@ -184,6 +267,25 @@ class FrontendWorkflowE2ETests(unittest.TestCase):
         self.assertEqual(preview.status_code, 200)
         self.assertFalse(preview.json()["vinyl_id_allocated"])
         self.assertEqual(preview.json()["database_rows_created"], 0)
+        connection = open_database(self.database_path)
+        try:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM copy").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM release").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                connection.execute(
+                    "SELECT last_allocated FROM vinyl_id_sequence "
+                    "WHERE sequence_key = 'copy_vinyl'"
+                ).fetchone()[0],
+                0,
+            )
+        finally:
+            connection.close()
 
         copy_body = {
             "release_id": release_id,

@@ -330,6 +330,25 @@ textarea { resize: vertical; }
 
 .card-actions button { min-height: 44px; }
 
+.candidate-select {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  cursor: pointer;
+}
+
+.candidate-select input {
+  width: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .empty-state {
   border: 1px dashed var(--border);
   border-radius: 12px;

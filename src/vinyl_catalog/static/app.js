@@ -15,6 +15,55 @@ const state = {
   loading: false,
 };
 
+export function normalizeDiscogsReleaseId(value) {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && /^\d+$/.test(value.trim())) {
+    const releaseId = Number(value);
+    return Number.isInteger(releaseId) && releaseId > 0 ? releaseId : null;
+  }
+  return null;
+}
+
+export function selectPrimaryCandidate(selectionState, releaseId) {
+  const normalizedId = normalizeDiscogsReleaseId(releaseId);
+  return {
+    ...selectionState,
+    selectedReleaseId: normalizedId,
+    releaseDetail: null,
+    preview: null,
+    copyValues: null,
+  };
+}
+
+export function clearCandidateSelection(selectionState) {
+  return {
+    ...selectionState,
+    comparisonIds: [],
+    selectedReleaseId: null,
+    releaseDetail: null,
+    questions: [],
+    preview: null,
+    copyValues: null,
+    importResult: null,
+  };
+}
+
+export function canSelectPhysicalRecord(selectionState) {
+  return normalizeDiscogsReleaseId(selectionState.selectedReleaseId) !== null;
+}
+
+export function toggleComparisonCandidate(comparisonIds, releaseId) {
+  const normalizedId = normalizeDiscogsReleaseId(releaseId);
+  if (normalizedId === null) return [...comparisonIds];
+  if (comparisonIds.includes(normalizedId)) {
+    return comparisonIds.filter((id) => id !== normalizedId);
+  }
+  if (comparisonIds.length >= 5) return [...comparisonIds];
+  return [...comparisonIds, normalizedId];
+}
+
 const statusRegion = document.querySelector("#app-status");
 const errorSummary = document.querySelector("#app-error");
 
@@ -118,14 +167,9 @@ function goToStep(step) {
 }
 
 function invalidateDownstream(through = "preview") {
-  state.comparisonIds = [];
-  state.selectedReleaseId = null;
-  state.releaseDetail = null;
-  state.questions = [];
-  state.preview = null;
-  state.copyValues = null;
-  state.importResult = null;
-  document.querySelector("#continue-candidate").disabled = true;
+  const cleared = clearCandidateSelection(state);
+  Object.assign(state, cleared);
+  document.querySelector("#select-physical-record").disabled = true;
   document.querySelector("#compare-selected").disabled = true;
   if (through === "search") {
     state.candidates = [];
@@ -234,7 +278,7 @@ function renderCandidates() {
   empty.hidden = state.candidates.length !== 0;
 
   state.candidates.forEach((candidate) => {
-    const releaseId = candidate.discogs_release_id;
+    const releaseId = normalizeDiscogsReleaseId(candidate.discogs_release_id);
     const card = document.createElement("article");
     card.className = "candidate-card";
     card.dataset.releaseId = releaseId ?? "";
@@ -307,26 +351,33 @@ function renderCandidates() {
 }
 
 function selectCandidate(releaseId) {
-  state.selectedReleaseId = releaseId;
-  state.releaseDetail = null;
-  state.preview = null;
-  state.copyValues = null;
-  document.querySelector("#continue-candidate").disabled = false;
+  const nextState = selectPrimaryCandidate(state, releaseId);
+  Object.assign(state, nextState);
+  document.querySelector("#select-physical-record").disabled =
+    !canSelectPhysicalRecord(state);
   document.querySelectorAll(".candidate-card").forEach((card) => {
-    card.classList.toggle("selected", Number(card.dataset.releaseId) === releaseId);
+    card.classList.toggle(
+      "selected",
+      normalizeDiscogsReleaseId(card.dataset.releaseId) === state.selectedReleaseId
+    );
   });
   clearError();
 }
 
 function toggleComparison(releaseId) {
-  if (releaseId === null) return;
-  if (state.comparisonIds.includes(releaseId)) {
-    state.comparisonIds = state.comparisonIds.filter((id) => id !== releaseId);
-  } else if (state.comparisonIds.length < 5) {
-    state.comparisonIds = [...state.comparisonIds, releaseId];
-  } else {
+  const normalizedId = normalizeDiscogsReleaseId(releaseId);
+  if (
+    normalizedId !== null &&
+    !state.comparisonIds.includes(normalizedId) &&
+    state.comparisonIds.length >= 5
+  ) {
     showError("Compare up to five plausible releases at a time.", "comparison_limit");
+    return;
   }
+  state.comparisonIds = toggleComparisonCandidate(
+    state.comparisonIds,
+    normalizedId
+  );
   document.querySelector("#compare-selected").disabled = state.comparisonIds.length < 2;
   renderCandidates();
 }
@@ -347,9 +398,13 @@ async function fetchReleaseDetail(releaseId) {
 }
 
 async function viewReleaseDetails(releaseId) {
+  const normalizedId = normalizeDiscogsReleaseId(releaseId);
+  if (normalizedId !== null) {
+    Object.assign(state, selectPrimaryCandidate(state, normalizedId));
+  }
   try {
-    const detail = await fetchReleaseDetail(releaseId);
-    await fetchQuestions(releaseId);
+    const detail = await fetchReleaseDetail(normalizedId);
+    await fetchQuestions(normalizedId);
     renderDetailAndQuestions(detail);
     goToStep("compare");
   } catch (_error) {
@@ -961,11 +1016,12 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
 });
 
 document.querySelector("#compare-selected").addEventListener("click", compareSelected);
-document.querySelector("#continue-candidate").addEventListener("click", async () => {
-  if (!state.selectedReleaseId) return;
+document.querySelector("#select-physical-record").addEventListener("click", async () => {
+  if (!canSelectPhysicalRecord(state)) return;
+  const releaseId = normalizeDiscogsReleaseId(state.selectedReleaseId);
   try {
-    await fetchReleaseDetail(state.selectedReleaseId);
-    await fetchQuestions(state.selectedReleaseId);
+    await fetchReleaseDetail(releaseId);
+    await fetchQuestions(releaseId);
     renderDetailAndQuestions(state.releaseDetail);
     goToStep("compare");
   } catch (_error) {
