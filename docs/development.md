@@ -81,6 +81,98 @@ layer at startup. Each request receives its own database connection and
 does not select a production Home Assistant path, and the bind/port shown are
 for local development only.
 
+## Discogs-assisted cataloging
+
+The read-only provider boundary is `src/vinyl_catalog/discogs.py`. The
+provider-neutral mapping, pressing comparison, preview, and import workflow is
+in `src/vinyl_catalog/cataloging.py`; both call through `CatalogService` for
+permanent catalog writes.
+
+Configure optional development access with environment variables:
+
+- `DISCOGS_TOKEN` - personal access token; never place a real value in source
+  control or commit it to an `.env` file.
+- `DISCOGS_USER_AGENT` - optional distinctive application User-Agent.
+- `DISCOGS_TIMEOUT_SECONDS` - optional bounded request timeout; defaults to
+  10 seconds.
+
+Example placeholder configuration in PowerShell:
+
+```powershell
+$env:DISCOGS_TOKEN = "your-local-token"
+$env:DISCOGS_USER_AGENT = "VinylCatalog/1.0 (local personal catalog)"
+$env:DISCOGS_TIMEOUT_SECONDS = "10"
+```
+
+Tests inject mocked HTTP responses and do not require a token or internet
+access. Authentication uses only the Discogs token header and the token is never
+included in API responses or provider exceptions. The HTTP client is read-only
+and uses the official `/database/search` and `/releases/{id}` endpoints. It
+does not retry indefinitely and parses Discogs rate-limit headers.
+
+Cataloging routes are under `/api/cataloging/discogs`:
+
+- `POST /search/barcode`
+- `POST /search/artist-title`
+- `POST /search/catalog-number`
+- `GET /releases/{release_id}`
+- `POST /compare`
+- `POST /preview`
+- `POST /import`
+
+The workflow is search, select and compare, retrieve detail, preview, and only
+then perform an explicit confirmed import. Previews and searches create no
+catalog rows and do not allocate a VINYL ID. Provider duration is stored only
+as catalog duration with its provider recorded; Discogs does not supply
+independently verified timing.
+Copy location, grades, condition notes, sealed state, playable status, loan
+data, and personal photographs remain user-owned fields. `VINYL-####` values
+are allocated by `CatalogService`.
+
+## MusicBrainz duration completion
+
+The optional provider client and conservative matching logic are in
+`src/vinyl_catalog/musicbrainz.py`. No API key is required. The client sends a
+descriptive User-Agent, spaces request starts by at least one second, and uses
+an eight-second timeout by default. `MUSICBRAINZ_USER_AGENT` and
+`MUSICBRAINZ_TIMEOUT_SECONDS` can override those defaults.
+
+`POST /api/releases/{release_id}/durations/musicbrainz` searches MusicBrainz
+and fills only missing catalog durations when exactly one release matches the
+catalog album title, artist credit, and complete ordered tracklist. Existing
+durations are never overwritten; ambiguous or unmatched results make no
+changes. Provider errors are returned explicitly. The record detail page
+shows the action only when at least one track lacks a catalog duration.
+Fixture-backed tests do not require network access.
+
+## Mobile cataloging frontend
+
+The same-origin frontend is served by the existing FastAPI application:
+
+- HTML: `src/vinyl_catalog/static/index.html`
+- CSS: `src/vinyl_catalog/static/styles.css`
+- JavaScript: `src/vinyl_catalog/static/app.js`
+
+Start it from the repository root:
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:VINYL_CATALOG_DB = "vinyl_catalog.db"
+$env:DISCOGS_TOKEN = "your-local-token"
+python -m uvicorn vinyl_catalog.api:app --host 127.0.0.1 --port 8000
+```
+
+Open the cataloging workflow at
+[`http://127.0.0.1:8000/`](http://127.0.0.1:8000/). The API remains at
+`/api`, documentation at `/docs`, and the JSON schema at `/openapi.json`.
+Frontend assets are served locally from `/static`; browser JavaScript uses only
+relative `/api` URLs and never receives or sends the Discogs token.
+
+For a manual cataloging test, search by barcode, artist/title, or catalog
+number; select and optionally compare candidates; review release details and
+pressing questions; preview; enter Copy data; explicitly confirm; and open the
+complete imported record. Actual iPhone Safari testing is still required.
+
 Open the generated OpenAPI interface at
 [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs); the JSON schema is
 at `http://127.0.0.1:8000/openapi.json`. Duration fields are integer

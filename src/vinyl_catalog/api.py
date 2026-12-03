@@ -1,6 +1,7 @@
 """Local FastAPI boundary for the Vinyl Catalog service."""
 
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 import re
@@ -9,11 +10,49 @@ from typing import Annotated, Iterator, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .database import database_connection, open_database
+from .discogs import (
+    DiscogsClient,
+    DiscogsError,
+    AuthenticationError,
+    MissingConfigurationError,
+    RateLimitError,
+    TimeoutError,
+    NetworkError,
+    NotFoundError,
+    MalformedResponseError,
+    ProviderUnavailableError,
+)
+from .musicbrainz import (
+    MusicBrainzClient,
+    MusicBrainzError,
+    MusicBrainzMalformedResponseError,
+    MusicBrainzNetworkError,
+    MusicBrainzNotFoundError,
+    MusicBrainzRateLimitError,
+    MusicBrainzTimeoutError,
+    MusicBrainzUnavailableError,
+    find_matching_release,
+)
+from .cataloging import (
+    build_import_preview,
+    compare_releases,
+    get_release_detail,
+    import_release,
+    search_candidates,
+)
+from .pressing import (
+    NOT_SURE,
+    apply_answer,
+    next_question,
+    normalize as normalize_pressing,
+    outcome as pressing_outcome,
+)
 from .service import (
     CatalogError,
     CatalogService,
@@ -26,7 +65,10 @@ from .service import (
 
 logger = logging.getLogger(__name__)
 
+_MAX_PRESSING_DETAIL_LOOKUPS = 20
+
 Grade = Literal["M", "NM", "VG+", "VG", "G+", "G", "F", "P"]
+PressingStatus = Literal["unresolved", "probable", "exact"]
 PlayableStatus = Literal["playable", "sealed", "do_not_play", "damaged", "unknown"]
 TransitionType = Literal[
     "standard_gap", "short_gap", "continuous", "fade", "spoken", "applause", "unknown"
@@ -180,6 +222,8 @@ class ReleaseResponse(ResponseModel):
 
 
 class CopyCreate(RequestModel):
+    pressing_status: PressingStatus = "unresolved"
+    discogs_release_id: Optional[int] = Field(default=None, gt=0)
     media_grade: Optional[Grade] = None
     sleeve_grade: Optional[Grade] = None
     media_condition_notes: Optional[str] = None
@@ -196,6 +240,8 @@ class CopyCreate(RequestModel):
 
 
 class CopyUpdate(RequestModel):
+    pressing_status: Optional[PressingStatus] = None
+    discogs_release_id: Optional[int] = Field(default=None, gt=0)
     media_grade: Optional[Grade] = None
     sleeve_grade: Optional[Grade] = None
     media_condition_notes: Optional[str] = None
@@ -215,6 +261,8 @@ class CopyResponse(ResponseModel):
     copy_id: str
     vinyl_id: str
     release_id: str
+    pressing_status: PressingStatus
+    discogs_release_id: Optional[int] = None
     media_grade: Optional[str] = None
     sleeve_grade: Optional[str] = None
     media_condition_notes: Optional[str] = None
@@ -264,6 +312,9 @@ class SideResponse(ResponseModel):
     identifiers: list[IdentifierResponse] = Field(default_factory=list)
 
 
+CatalogDurationSource = Literal["discogs", "musicbrainz"]
+
+
 class TrackCreate(RequestModel):
     title: str
     position: Optional[int] = Field(default=None, gt=0)
@@ -272,6 +323,10 @@ class TrackCreate(RequestModel):
     )
     catalog_duration_ms: Optional[int] = Field(
         default=None, ge=0, description="Catalog duration in milliseconds."
+    )
+    catalog_duration_source: Optional[CatalogDurationSource] = Field(
+        default=None,
+        description="Provider for the catalog duration, when known.",
     )
     verified_duration_ms: Optional[int] = Field(
         default=None, ge=0, description="Independently verified duration in milliseconds."
@@ -288,6 +343,10 @@ class TrackUpdate(RequestModel):
     )
     catalog_duration_ms: Optional[int] = Field(
         default=None, ge=0, description="Catalog duration in milliseconds."
+    )
+    catalog_duration_source: Optional[CatalogDurationSource] = Field(
+        default=None,
+        description="Provider for the catalog duration, when known.",
     )
     verified_duration_ms: Optional[int] = Field(
         default=None, ge=0, description="Independently verified duration in milliseconds."
@@ -306,6 +365,9 @@ class TrackResponse(ResponseModel):
     )
     catalog_duration_ms: Optional[int] = Field(
         description="Catalog duration in milliseconds."
+    )
+    catalog_duration_source: Optional[CatalogDurationSource] = Field(
+        description="Provider for the catalog duration, when known."
     )
     verified_duration_ms: Optional[int] = Field(
         description="Independently verified duration in milliseconds."
@@ -330,6 +392,24 @@ class CatalogRecordResponse(ResponseModel):
     release: ReleaseResponse
     album: AlbumResponse
     discs: list[DiscRecordResponse] = Field(default_factory=list)
+
+
+class CollectionItemResponse(ResponseModel):
+    copy_id: str
+    vinyl_id: str
+    pressing_status: PressingStatus
+    discogs_release_id: Optional[int] = None
+    media_grade: Optional[str] = None
+    sleeve_grade: Optional[str] = None
+    location_id: Optional[str] = None
+    location_name: Optional[str] = None
+    release_id: str
+    release_description: Optional[str] = None
+    release_year: Optional[int] = None
+    album_id: str
+    album_title: str
+    artist_names: str
+    cover_art_url: Optional[str] = None
 
 
 class IdentifierCreate(RequestModel):
@@ -379,6 +459,76 @@ class SearchResult(ResponseModel):
 class SearchResponse(ResponseModel):
     query: str
     results: list[SearchResult]
+
+
+class DiscogsBarcodeSearch(RequestModel):
+    barcode: str = Field(min_length=1)
+
+
+class DiscogsArtistTitleSearch(RequestModel):
+    artist: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+
+
+class DiscogsCatalogNumberSearch(RequestModel):
+    catalog_number: str = Field(min_length=1)
+    label: Optional[str] = None
+
+
+class DiscogsCompareRequest(RequestModel):
+    release_ids: list[int] = Field(min_length=1, max_length=10)
+
+
+class DiscogsImportCopy(RequestModel):
+    location_id: Optional[str] = None
+    media_grade: Optional[Grade] = None
+    sleeve_grade: Optional[Grade] = None
+    media_condition_notes: Optional[str] = None
+    sleeve_condition_notes: Optional[str] = None
+    sealed: StrictBool = False
+    playable_status: PlayableStatus = "unknown"
+    loaned_to: Optional[str] = None
+    loaned_at: Optional[str] = None
+    loan_notes: Optional[str] = None
+
+
+class DiscogsImportRequest(RequestModel):
+    release_id: int = Field(gt=0)
+    confirmed: StrictBool
+    copy_fields: DiscogsImportCopy = Field(alias="copy")
+
+
+class DiscogsPreviewRequest(RequestModel):
+    release_id: int = Field(gt=0)
+
+
+class DiscogsAlbumSelectionRequest(RequestModel):
+    release_id: int = Field(gt=0)
+    master_id: Optional[int] = Field(default=None, gt=0)
+
+
+PressingAttribute = Literal[
+    "disc_count",
+    "color",
+    "format_descriptions",
+    "catalog_number",
+    "label",
+    "country",
+    "year",
+    "barcode",
+    "track_count",
+    "matrix_runout",
+]
+
+
+class PressingAnswerRequest(RequestModel):
+    attribute: PressingAttribute
+    value: str = Field(max_length=200)
+
+
+class PressingSelectionRequest(RequestModel):
+    discogs_release_id: int = Field(gt=0)
+    pressing_status: Literal["probable", "exact"]
 
 
 def get_catalog_service(request: Request) -> Iterator[CatalogService]:
@@ -451,8 +601,193 @@ def _copy_detail(service: CatalogService, copy_id: str) -> dict:
     return copy
 
 
+def _copy_discogs_master_id(service: CatalogService, copy_id: str) -> int:
+    copy = service.get_copy(copy_id)
+    release = service.get_release(copy["release_id"])
+    identifiers = service.list_identifiers("album", release["album_id"])
+    for identifier in identifiers:
+        if identifier["identifier_type"] != "discogs_master":
+            continue
+        try:
+            master_id = int(identifier["value"])
+        except (TypeError, ValueError):
+            continue
+        if master_id > 0:
+            return master_id
+    raise ValidationError(
+        "This Copy's album has no Discogs master to compare pressings against"
+    )
+
+
+def _pressing_candidate(version: dict) -> Optional[dict]:
+    release_id = version.get("id")
+    if isinstance(release_id, bool) or not isinstance(release_id, int) or release_id < 1:
+        return None
+    if version.get("status") and str(version["status"]).casefold() != "accepted":
+        return None
+    attributes = normalize_pressing(version)
+    format_value = version.get("format")
+    if isinstance(format_value, list):
+        format_value = ", ".join(str(item) for item in format_value if item)
+    return {
+        "discogs_release_id": release_id,
+        "title": version.get("title") or "Untitled release",
+        "country": attributes["country"],
+        "year": attributes["year"],
+        "label": attributes["label"],
+        "catalog_number": attributes["catalog_number"],
+        "format": format_value if isinstance(format_value, str) else None,
+        "attributes": attributes,
+        "_evidence": {"matched": [], "missing": [], "skipped": []},
+        "_details_loaded": False,
+    }
+
+
+def _enrich_pressing_candidates(candidates: list[dict], discogs: DiscogsClient):
+    if len(candidates) > _MAX_PRESSING_DETAIL_LOOKUPS:
+        return candidates
+
+    for candidate in candidates:
+        attributes = candidate["attributes"]
+        if candidate.get("_details_loaded") or attributes.get("disc_count") is not None:
+            continue
+        release_id = candidate["discogs_release_id"]
+        response = discogs.get_release(release_id)
+        detail = response.get("detail")
+        if not isinstance(detail, dict) or detail.get("id") != release_id:
+            raise MalformedResponseError(
+                "Discogs release details did not match the candidate release"
+            )
+        for attribute, value in normalize_pressing(detail).items():
+            if value is not None:
+                attributes[attribute] = value
+        candidate["_details_loaded"] = True
+    return candidates
+
+
+def _pressing_candidate_payload(candidate: dict) -> dict:
+    return {
+        "discogs_release_id": candidate["discogs_release_id"],
+        "title": candidate["title"],
+        "country": candidate["country"],
+        "year": candidate["year"],
+        "label": candidate["label"],
+        "catalog_number": candidate["catalog_number"],
+        "format": candidate["format"],
+        "attributes": candidate["attributes"],
+        "evidence": candidate["_evidence"],
+        "details_loaded": bool(candidate.get("_details_loaded", False)),
+    }
+
+
+def _save_pressing_refinement(
+    service: CatalogService,
+    copy_id: str,
+    master_id: int,
+    answers: list[dict],
+    candidates: list[dict],
+    *,
+    stopped: bool = False,
+    selected_release_id: Optional[int] = None,
+) -> dict:
+    connection = service.connection
+    owns_transaction = not connection.in_transaction
+    if owns_transaction:
+        connection.execute("BEGIN IMMEDIATE")
+    notes = json.dumps({
+        "copy_id": copy_id,
+        "discogs_master_id": master_id,
+        "answers": answers,
+        "stopped": stopped,
+        "selected_discogs_release_id": selected_release_id,
+    }, separators=(",", ":"), sort_keys=True)
+    try:
+        event = service.create_identification_event(
+            "discogs_pressing_refinement",
+            notes=notes,
+        )
+        for candidate in candidates:
+            service.add_identification_candidate(
+                event["identification_event_id"],
+                json.dumps(
+                    _pressing_candidate_payload(candidate),
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+                entity_type="copy",
+                entity_id=copy_id,
+            )
+        if owns_transaction:
+            connection.commit()
+        return event
+    except Exception:
+        if owns_transaction and connection.in_transaction:
+            connection.rollback()
+        raise
+
+
+def _latest_pressing_refinement(service: CatalogService, copy_id: str):
+    events = service.list_identification_events("copy", copy_id)
+    for event in events:
+        if event["provider"] != "discogs_pressing_refinement":
+            continue
+        try:
+            notes = json.loads(event["notes"] or "")
+        except (TypeError, json.JSONDecodeError) as error:
+            raise ValidationError(
+                "Saved pressing refinement state is unreadable; start a new refinement"
+            ) from error
+        if not isinstance(notes, dict) or notes.get("copy_id") != copy_id:
+            continue
+        candidates = []
+        for row in service.list_identification_candidates(
+            event["identification_event_id"]
+        ):
+            try:
+                candidate = json.loads(row["candidate_summary"])
+            except (TypeError, json.JSONDecodeError) as error:
+                raise ValidationError(
+                    "Saved pressing candidates are unreadable; start a new refinement"
+                ) from error
+            if not isinstance(candidate, dict):
+                raise ValidationError(
+                    "Saved pressing candidates are invalid; start a new refinement"
+                )
+            candidate["attributes"] = candidate.get("attributes") or {}
+            candidate["_evidence"] = candidate.pop("evidence", {})
+            candidate["_details_loaded"] = candidate.pop("details_loaded", False) is True
+            candidates.append(candidate)
+        return event, notes, candidates
+    return None
+
+
+def _pressing_refinement_payload(
+    copy_id: str,
+    master_id: int,
+    answers: list[dict],
+    candidates: list[dict],
+    *,
+    stopped: bool = False,
+    selected_release_id: Optional[int] = None,
+) -> dict:
+    return {
+        "copy_id": copy_id,
+        "discogs_master_id": master_id,
+        "active": selected_release_id is None,
+        "selected_discogs_release_id": selected_release_id,
+        "answers": answers,
+        "question": None if stopped else next_question(candidates, answers),
+        "outcome": pressing_outcome(candidates),
+        "candidates": [
+            _pressing_candidate_payload(candidate) for candidate in candidates
+        ],
+    }
+
+
 def create_app(
     database_path: Optional[Union[str, Path]] = None,
+    discogs_client: Optional[DiscogsClient] = None,
+    musicbrainz_client: Optional[MusicBrainzClient] = None,
 ) -> FastAPI:
     """Create the API app; tests may supply an isolated database path."""
     if database_path is None:
@@ -475,6 +810,8 @@ def create_app(
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.state.discogs_client = discogs_client
+    app.state.musicbrainz_client = musicbrainz_client
     router = APIRouter(
         prefix="/api",
         responses={
@@ -540,6 +877,117 @@ def create_app(
             500, "internal_error", "An unexpected server error occurred."
         )
 
+    def discogs_provider() -> DiscogsClient:
+        if app.state.discogs_client is None:
+            app.state.discogs_client = DiscogsClient()
+        return app.state.discogs_client
+
+    def musicbrainz_provider() -> MusicBrainzClient:
+        if app.state.musicbrainz_client is None:
+            app.state.musicbrainz_client = MusicBrainzClient()
+        return app.state.musicbrainz_client
+
+    def musicbrainz_error_response(error: MusicBrainzError) -> JSONResponse:
+        if isinstance(error, MusicBrainzRateLimitError):
+            details = []
+            if error.retry_after:
+                details.append({
+                    "location": "header",
+                    "message": f"Retry after {error.retry_after}",
+                    "type": "rate_limit",
+                })
+            return _error_response(
+                503,
+                error.code,
+                "MusicBrainz temporarily limited or unavailable for this request.",
+                details,
+            )
+        if isinstance(error, MusicBrainzNotFoundError):
+            return _error_response(
+                404, error.code, "The MusicBrainz release was not found."
+            )
+        if isinstance(error, MusicBrainzTimeoutError):
+            return _error_response(
+                504, error.code, "The MusicBrainz request timed out."
+            )
+        if isinstance(error, MusicBrainzNetworkError):
+            return _error_response(
+                503, error.code, "Could not connect to MusicBrainz."
+            )
+        if isinstance(error, MusicBrainzMalformedResponseError):
+            return _error_response(
+                502, error.code, "MusicBrainz returned a malformed response."
+            )
+        if isinstance(error, MusicBrainzUnavailableError):
+            message = (
+                f"MusicBrainz returned HTTP {error.status_code}."
+                if error.status_code is not None
+                else "MusicBrainz is unavailable."
+            )
+            return _error_response(502, error.code, message)
+        return _error_response(
+            502, error.code, "The MusicBrainz integration encountered an error."
+        )
+
+    def provider_error_response(error: DiscogsError) -> JSONResponse:
+        if isinstance(error, MissingConfigurationError):
+            return _error_response(
+                503, error.code,
+                "Discogs integration is not configured.",
+            )
+        if isinstance(error, AuthenticationError):
+            return _error_response(
+                401, error.code,
+                "Discogs authentication failed.",
+            )
+        if isinstance(error, RateLimitError):
+            details = []
+            if error.retry_after:
+                details.append({
+                    "location": "header",
+                    "message": f"Retry after {error.retry_after}",
+                    "type": "rate_limit",
+                })
+            return _error_response(
+                429, error.code,
+                "Discogs request limit was reached.",
+                details,
+            )
+        if isinstance(error, NotFoundError):
+            return _error_response(
+                404, error.code,
+                "The Discogs release was not found.",
+            )
+        if isinstance(error, MalformedResponseError):
+            return _error_response(
+                502, error.code,
+                "Discogs returned a malformed response.",
+            )
+        if isinstance(error, TimeoutError):
+            return _error_response(
+                504, error.code,
+                "The Discogs request timed out.",
+            )
+        if isinstance(error, NetworkError):
+            return _error_response(
+                503, error.code,
+                "Could not connect to Discogs.",
+            )
+        if isinstance(error, ProviderUnavailableError):
+            if error.status_code is not None:
+                message = f"Discogs returned HTTP {error.status_code}."
+            else:
+                message = "Discogs is unavailable."
+            if error.provider_message:
+                message = f"{message} {error.provider_message}"
+            return _error_response(
+                502, error.code, message,
+            )
+        return _error_response(
+            502, error.code,
+            "The Discogs integration encountered a provider error.",
+        )
+
     @router.get(
         "/health",
         response_model=HealthResponse,
@@ -560,6 +1008,14 @@ def create_app(
     )
     def locations(service: CatalogService = service_dep):
         return service.list_locations()
+
+    @router.get(
+        "/collection",
+        response_model=list[CollectionItemResponse],
+        summary="List collection copies with album summaries",
+    )
+    def list_collection(service: CatalogService = service_dep):
+        return service.list_collection()
 
     @router.get(
         "/search",
@@ -901,6 +1357,100 @@ def create_app(
     def list_discs(release_id: str, service: CatalogService = service_dep):
         return service.list_discs(release_id)
 
+    @router.post(
+        "/releases/{release_id}/durations/musicbrainz",
+        summary="Fill missing track durations from MusicBrainz",
+    )
+    def fill_musicbrainz_durations(
+        release_id: str, service: CatalogService = service_dep
+    ):
+        release = service.get_release(release_id)
+        album = service.get_album(release["album_id"])
+        artist_names = [
+            credit.get("credited_name")
+            or credit["artist"]["canonical_name"]
+            for credit in service.list_album_artists(album["album_id"])
+        ]
+        local_tracks = []
+        for disc in service.list_discs(release_id):
+            for side in service.list_sides(disc["disc_id"]):
+                local_tracks.extend(service.list_tracks(side["side_id"]))
+
+        missing_tracks = [
+            track for track in local_tracks
+            if track["catalog_duration_ms"] is None
+        ]
+        if not missing_tracks:
+            return {
+                "status": "no_missing_durations",
+                "message": "All tracks already have catalog durations.",
+                "updated_track_count": 0,
+                "updated_tracks": [],
+                "candidates": [],
+            }
+
+        try:
+            match = find_matching_release(
+                musicbrainz_provider(),
+                album_title=album["title"],
+                artist_names=artist_names,
+                track_titles=[track["title"] for track in local_tracks],
+            )
+        except MusicBrainzError as error:
+            return musicbrainz_error_response(error)
+
+        if match["status"] != "matched":
+            message = (
+                "More than one MusicBrainz release matched; no durations were changed."
+                if match["status"] == "ambiguous"
+                else (
+                    "No MusicBrainz release matched the album, artists, and complete "
+                    "ordered tracklist; no durations were changed."
+                )
+            )
+            return {
+                "status": match["status"],
+                "message": message,
+                "updated_track_count": 0,
+                "updated_tracks": [],
+                "candidates": match["candidates"],
+            }
+
+        updates = {
+            local_track["track_id"]: musicbrainz_track["duration_ms"]
+            for local_track, musicbrainz_track in zip(
+                local_tracks, match["tracks"]
+            )
+            if local_track["catalog_duration_ms"] is None
+            and musicbrainz_track["duration_ms"] is not None
+        }
+        updated_tracks = service.fill_missing_catalog_durations(
+            release_id, updates
+        )
+        return {
+            "status": "updated" if updated_tracks else "matched_no_durations",
+            "message": (
+                f"Filled {len(updated_tracks)} missing track duration(s) from MusicBrainz."
+                if updated_tracks
+                else (
+                    "The matching MusicBrainz release has no durations for the "
+                    "tracks that are missing them."
+                )
+            ),
+            "musicbrainz_release_id": match["release"]["id"],
+            "updated_track_count": len(updated_tracks),
+            "updated_tracks": [
+                {
+                    "track_id": track["track_id"],
+                    "title": track["title"],
+                    "catalog_duration_ms": track["catalog_duration_ms"],
+                    "catalog_duration_source": track["catalog_duration_source"],
+                }
+                for track in updated_tracks
+            ],
+            "candidates": [],
+        }
+
     @router.get(
         "/discs/{disc_id}",
         response_model=DiscResponse,
@@ -1176,6 +1726,300 @@ def create_app(
     def delete_image(image_id: str, service: CatalogService = service_dep):
         service.delete_image(image_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    static_dir = Path(__file__).with_name("static")
+    if static_dir.is_dir():
+        app.mount(
+            "/static",
+            StaticFiles(directory=str(static_dir)),
+            name="vinyl-catalog-static",
+        )
+
+        def frontend_index():
+            return FileResponse(static_dir / "index.html")
+
+        app.add_api_route(
+            "/",
+            frontend_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
+        app.add_api_route(
+            "/catalog",
+            frontend_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
+
+    @router.post("/cataloging/discogs/search/barcode")
+    def discogs_search_barcode(body: DiscogsBarcodeSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "barcode",
+                {"barcode": body.barcode},
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/search/artist-title")
+    def discogs_search_artist_title(body: DiscogsArtistTitleSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "artist_title",
+                {"artist": body.artist, "title": body.title},
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/search/catalog-number")
+    def discogs_search_catalog_number(body: DiscogsCatalogNumberSearch):
+        try:
+            return search_candidates(
+                discogs_provider(),
+                "catalog_number",
+                {
+                    "catalog_number": body.catalog_number,
+                    "label": body.label,
+                },
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.get("/cataloging/discogs/releases/{release_id}")
+    def discogs_release_detail(release_id: int):
+        try:
+            return get_release_detail(discogs_provider(), release_id)
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/album-selection")
+    def discogs_album_selection(body: DiscogsAlbumSelectionRequest):
+        client = discogs_provider()
+        try:
+            master_id = body.master_id
+            if master_id is not None:
+                master = client.get_master(master_id)["detail"]
+                release_id = master.get("main_release")
+                if not isinstance(release_id, int) or release_id < 1:
+                    release_id = body.release_id
+            else:
+                release_id = body.release_id
+            result = get_release_detail(client, release_id)
+            if master_id is not None:
+                result["detail"]["discogs_master_id"] = master_id
+            return result
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/copies/{copy_id}/pressing/refine")
+    def start_pressing_refinement(
+        copy_id: str,
+        service: CatalogService = service_dep,
+    ):
+        master_id = _copy_discogs_master_id(service, copy_id)
+        try:
+            response = discogs_provider().get_master_versions(master_id)
+            candidates = [
+                candidate
+                for version in response["versions"]
+                if isinstance(version, dict)
+                and (candidate := _pressing_candidate(version)) is not None
+            ]
+            if not candidates:
+                raise ValidationError(
+                    "Discogs did not return accepted releases for this album"
+                )
+            answers = []
+            _save_pressing_refinement(
+                service, copy_id, master_id, answers, candidates
+            )
+            return _pressing_refinement_payload(
+                copy_id, master_id, answers, candidates
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.get("/copies/{copy_id}/pressing/refine/state")
+    def get_pressing_refinement_state(
+        copy_id: str,
+        service: CatalogService = service_dep,
+    ):
+        service.get_copy(copy_id)
+        latest = _latest_pressing_refinement(service, copy_id)
+        if latest is None:
+            return {"active": False, "candidates": [], "answers": [], "question": None}
+        _event, notes, candidates = latest
+        return _pressing_refinement_payload(
+            copy_id,
+            notes["discogs_master_id"],
+            notes.get("answers", []),
+            candidates,
+            stopped=notes.get("stopped") is True,
+            selected_release_id=notes.get("selected_discogs_release_id"),
+        )
+
+    @router.post("/copies/{copy_id}/pressing/refine/answer")
+    def answer_pressing_refinement(
+        copy_id: str,
+        body: PressingAnswerRequest,
+        service: CatalogService = service_dep,
+    ):
+        latest = _latest_pressing_refinement(service, copy_id)
+        if latest is None:
+            raise RecordNotFoundError(
+                "Start a pressing refinement before answering questions"
+            )
+        _event, notes, candidates = latest
+        if notes.get("selected_discogs_release_id") is not None:
+            raise ConflictError("This pressing refinement has already been applied")
+        if notes.get("stopped") is True:
+            raise ConflictError("This pressing refinement was stopped")
+        answers = list(notes.get("answers", []))
+        question = next_question(candidates, answers)
+        if question is None:
+            raise ValidationError("There are no more pressing questions to answer")
+        if body.attribute != question["attribute"]:
+            raise ValidationError("Answer the current pressing question")
+        if body.value != NOT_SURE:
+            choices = {str(item["value"]) for item in question["choices"]}
+            if body.value not in choices:
+                raise ValidationError("Choose one of the displayed pressing answers")
+        candidates = apply_answer(candidates, body.attribute, body.value)
+        if not candidates:
+            raise ValidationError("That answer did not match any known pressing")
+        try:
+            candidates = _enrich_pressing_candidates(
+                candidates, discogs_provider()
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+        answers.append({"attribute": body.attribute, "value": body.value})
+        master_id = notes["discogs_master_id"]
+        _save_pressing_refinement(
+            service, copy_id, master_id, answers, candidates
+        )
+        return _pressing_refinement_payload(
+            copy_id, master_id, answers, candidates
+        )
+
+    @router.post("/copies/{copy_id}/pressing/refine/stop")
+    def stop_pressing_refinement(
+        copy_id: str,
+        service: CatalogService = service_dep,
+    ):
+        latest = _latest_pressing_refinement(service, copy_id)
+        if latest is None:
+            raise RecordNotFoundError(
+                "Start a pressing refinement before stopping it"
+            )
+        _event, notes, candidates = latest
+        if notes.get("selected_discogs_release_id") is not None:
+            raise ConflictError("This pressing refinement has already been applied")
+        master_id = notes["discogs_master_id"]
+        answers = list(notes.get("answers", []))
+        _save_pressing_refinement(
+            service, copy_id, master_id, answers, candidates, stopped=True
+        )
+        return _pressing_refinement_payload(
+            copy_id, master_id, answers, candidates, stopped=True
+        )
+
+    @router.post("/copies/{copy_id}/pressing/refine/select")
+    def select_copy_pressing(
+        copy_id: str,
+        body: PressingSelectionRequest,
+        service: CatalogService = service_dep,
+    ):
+        latest = _latest_pressing_refinement(service, copy_id)
+        if latest is None:
+            raise RecordNotFoundError(
+                "Start a pressing refinement before selecting a release"
+            )
+        event, notes, candidates = latest
+        if notes.get("selected_discogs_release_id") is not None:
+            raise ConflictError("This pressing refinement has already been applied")
+        candidate_ids = {
+            candidate["discogs_release_id"] for candidate in candidates
+        }
+        if body.discogs_release_id not in candidate_ids:
+            raise ValidationError(
+                "Select a Discogs release that remains in the pressing candidates"
+            )
+
+        master_id = notes["discogs_master_id"]
+        client = discogs_provider()
+        try:
+            detail = get_release_detail(
+                client, body.discogs_release_id
+            )["detail"]
+            detail_master_id = detail.get("discogs_master_id")
+            if detail_master_id is not None and detail_master_id != master_id:
+                raise ValidationError(
+                    "The selected Discogs release does not belong to this album"
+                )
+            if detail.get("discogs_release_id") != body.discogs_release_id:
+                raise ValidationError(
+                    "Discogs returned a different release than the selected candidate"
+                )
+            record = import_release(
+                service,
+                detail,
+                confirmation=True,
+                copy_fields={
+                    "pressing_status": body.pressing_status,
+                    "discogs_release_id": body.discogs_release_id,
+                },
+                existing_copy_id=copy_id,
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+        updated_notes = dict(notes)
+        updated_notes["selected_discogs_release_id"] = body.discogs_release_id
+        service.update_identification_event(
+            event["identification_event_id"],
+            notes=json.dumps(updated_notes, separators=(",", ":"), sort_keys=True),
+        )
+        return record
+
+    @router.post("/cataloging/discogs/compare")
+    def discogs_compare(body: DiscogsCompareRequest):
+        try:
+            details = [
+                get_release_detail(discogs_provider(), release_id)["detail"]
+                for release_id in body.release_ids
+            ]
+            return compare_releases(details)
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/preview")
+    def discogs_import_preview(body: DiscogsPreviewRequest):
+        try:
+            detail = get_release_detail(discogs_provider(), body.release_id)["detail"]
+            preview = build_import_preview(detail)
+            preview["requires_explicit_confirmation"] = True
+            return preview
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/discogs/import", status_code=status.HTTP_201_CREATED)
+    def discogs_import(
+        body: DiscogsImportRequest,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            detail = get_release_detail(discogs_provider(), body.release_id)["detail"]
+            return import_release(
+                service,
+                detail,
+                confirmation=body.confirmed is True,
+                copy_fields=body.copy_fields.model_dump(exclude_none=True),
+            )
+        except DiscogsError as error:
+            return provider_error_response(error)
 
     app.include_router(router)
     return app

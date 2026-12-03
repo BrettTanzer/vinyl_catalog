@@ -88,6 +88,62 @@ class CatalogServiceTests(unittest.TestCase):
             copy["copy_id"],
         )
 
+    def test_catalog_duration_source_is_validated_and_cleared_on_value_change(self):
+        _, _, _, _, _, side, track = self._catalog_tree()
+        stored = self.service.update_track(
+            track["track_id"],
+            catalog_duration_ms=181000,
+            catalog_duration_source="discogs",
+        )
+        self.assertEqual(stored["catalog_duration_source"], "discogs")
+
+        changed = self.service.update_track(
+            track["track_id"], catalog_duration_ms=182000
+        )
+        self.assertIsNone(changed["catalog_duration_source"])
+
+        with self.assertRaises(ValidationError):
+            self.service.update_track(
+                track["track_id"], catalog_duration_source="unknown"
+            )
+        with self.assertRaises(ValidationError):
+            self.service.create_track(
+                side["side_id"],
+                "Invalid Source Track",
+                catalog_duration_source="discogs",
+            )
+
+    def test_collection_summaries_include_artists_release_year_and_cover(self):
+        artist = self.service.create_artist("Nirvana", "group")
+        album = self.service.create_album("Bleach")
+        self.service.assign_artist_to_album(
+            album["album_id"],
+            artist["artist_id"],
+            role="primary",
+            credited_name="Nirvana",
+        )
+        release = self.service.create_release(
+            album["album_id"], "US, 1989, SP 34, LP, Album"
+        )
+        location = self.service.list_locations()[0]
+        self.service.create_copy(
+            release["release_id"], location_id=location["location_id"]
+        )
+        self.service.create_image(
+            album_id=album["album_id"],
+            external_url="https://example.test/bleach.jpg",
+            is_primary=True,
+        )
+
+        items = self.service.list_collection()
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["album_title"], "Bleach")
+        self.assertEqual(items[0]["artist_names"], "Nirvana")
+        self.assertEqual(items[0]["release_year"], 1989)
+        self.assertEqual(items[0]["cover_art_url"], "https://example.test/bleach.jpg")
+        self.assertEqual(items[0]["location_name"], location["name"])
+
     def test_copy_allocation_participates_in_callers_transaction(self):
         album = self.service.create_album("Rollback Album")
         release = self.service.create_release(album["album_id"])
@@ -130,6 +186,31 @@ class CatalogServiceTests(unittest.TestCase):
         self.assertIsNone(updated["loaned_to"])
         self.assertIsNone(updated["loaned_at"])
         self.assertIsNone(updated["loan_notes"])
+
+    def test_copy_pressing_status_defaults_and_validates_discogs_link(self):
+        album = self.service.create_album("Pressing Album")
+        release = self.service.create_release(album["album_id"])
+        copy = self.service.create_copy(release["release_id"])
+        self.assertEqual(copy["pressing_status"], "unresolved")
+        self.assertIsNone(copy["discogs_release_id"])
+
+        updated = self.service.update_copy(
+            copy["copy_id"],
+            pressing_status="probable",
+            discogs_release_id=123,
+        )
+        self.assertEqual(updated["pressing_status"], "probable")
+        self.assertEqual(updated["discogs_release_id"], 123)
+
+        with self.assertRaises(ValidationError):
+            self.service.update_copy(copy["copy_id"], pressing_status="unknown")
+        unresolved_copy = self.service.create_copy(release["release_id"])
+        with self.assertRaises(ValidationError):
+            self.service.update_copy(
+                unresolved_copy["copy_id"], discogs_release_id=124
+            )
+        with self.assertRaises(ValidationError):
+            self.service.update_copy(copy["copy_id"], discogs_release_id=True)
 
     def test_artist_aliases_and_ordered_album_track_credits(self):
         first = self.service.create_artist("Alpha", "person")
@@ -273,7 +354,7 @@ class CatalogServiceTests(unittest.TestCase):
         metadata = self.service.get_catalog_metadata()
         updated = self.service.update_catalog_name("Brett's Records")
         self.assertEqual(updated["catalog_id"], metadata["catalog_id"])
-        self.assertEqual(updated["schema_version"], 1)
+        self.assertEqual(updated["schema_version"], 3)
         self.assertEqual(updated["catalog_name"], "Brett's Records")
         self.service.create_album("Blue Album")
         self.assertEqual(len(self.service.search_albums_by_title("blue")), 1)

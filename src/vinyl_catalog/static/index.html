@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171512">
+  <title>Vinyl Catalog</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to cataloging workflow</a>
+  <header class="app-header">
+    <div class="brand">
+      <p class="eyebrow">Vinyl Catalog</p>
+      <h1>Vinyl Catalog</h1>
+    </div>
+    <nav class="primary-navigation" aria-label="Main navigation">
+      <button type="button" id="nav-collection" class="secondary-button">Collection</button>
+      <button type="button" id="nav-add-record" class="primary-button">Add a record</button>
+    </nav>
+  </header>
+
+  <main id="main-content" class="workflow">
+    <nav class="progress" aria-label="Cataloging progress" hidden>
+      <ol id="progress-list">
+        <li data-step="find" aria-current="step"><span>1</span> Find</li>
+        <li data-step="candidates"><span>2</span> Album</li>
+        <li data-step="copy"><span>3</span> Copy</li>
+        <li data-step="complete"><span>4</span> Complete</li>
+      </ol>
+    </nav>
+
+    <div id="app-status" class="status-region" role="status" aria-live="polite"></div>
+    <div id="app-error" class="error-summary" role="alert" aria-live="assertive" hidden></div>
+
+    <section class="collection-view" id="step-collection" data-step-panel="collection">
+      <div class="step-heading">
+        <p class="step-kicker">Your records</p>
+        <h2>My Collection</h2>
+        <p>Browse your copies, update their locations, or refine a pressing.</p>
+      </div>
+      <form id="collection-filter-form" class="collection-filters">
+        <label for="collection-search">Search title, artist, or VINYL ID</label>
+        <input id="collection-search" name="q" type="search" autocomplete="off">
+        <div class="collection-filter-row">
+          <div>
+            <label for="collection-location-filter">Location</label>
+            <select id="collection-location-filter" name="location_id">
+              <option value="">All locations</option>
+            </select>
+          </div>
+          <div>
+            <label for="collection-pressing-filter">Pressing</label>
+            <select id="collection-pressing-filter" name="pressing_status">
+              <option value="">All statuses</option>
+              <option value="unresolved">Unresolved</option>
+              <option value="probable">Probable</option>
+              <option value="exact">Exact</option>
+            </select>
+          </div>
+        </div>
+        <div class="action-row">
+          <button type="submit" class="primary-button">Search collection</button>
+          <button type="reset" id="clear-collection-filters" class="secondary-button">Clear filters</button>
+        </div>
+      </form>
+      <p id="collection-count" class="metadata" aria-live="polite"></p>
+      <div id="collection-results" class="collection-list"></div>
+      <div id="collection-empty" class="empty-state" hidden>
+        <h3 id="collection-empty-title">Your collection is empty</h3>
+        <p id="collection-empty-message">Add a record to start building your catalog.</p>
+        <button type="button" id="collection-add-first" class="primary-button">Add your first record</button>
+        <button type="button" id="collection-clear-empty" class="secondary-button" hidden>Clear filters</button>
+      </div>
+    </section>
+
+    <section class="step" id="step-find" data-step-panel="find" hidden>
+      <div class="step-heading">
+        <p class="step-kicker">Step 1</p>
+        <h2>Find the record</h2>
+        <p>Find the album. You can refine the pressing after adding your Copy.</p>
+      </div>
+
+      <div class="lookup-tabs" role="tablist" aria-label="Lookup method">
+        <button type="button" role="tab" id="tab-barcode" aria-selected="true" aria-controls="panel-barcode" data-search-method="barcode">Barcode</button>
+        <button type="button" role="tab" id="tab-artist" aria-selected="false" aria-controls="panel-artist" data-search-method="artist_title">Artist and title</button>
+        <button type="button" role="tab" id="tab-catalog" aria-selected="false" aria-controls="panel-catalog" data-search-method="catalog_number">Catalog number</button>
+      </div>
+
+      <form id="barcode-form" class="lookup-panel" role="tabpanel" aria-labelledby="tab-barcode" data-method-panel="barcode" novalidate>
+        <label for="barcode">Barcode</label>
+        <input id="barcode" name="barcode" type="text" inputmode="numeric" autocomplete="off" required>
+        <p class="field-error" id="barcode-error"></p>
+        <button class="primary-button" type="submit">Search Discogs</button>
+      </form>
+
+      <form id="artist-title-form" class="lookup-panel" role="tabpanel" aria-labelledby="tab-artist" data-method-panel="artist_title" hidden novalidate>
+        <label for="artist">Artist</label>
+        <input id="artist" name="artist" type="text" autocomplete="off" required>
+        <p class="field-error" id="artist-error"></p>
+        <label for="release-title">Album or release title</label>
+        <input id="release-title" name="title" type="text" autocomplete="off" required>
+        <p class="field-error" id="release-title-error"></p>
+        <button class="primary-button" type="submit">Search Discogs</button>
+      </form>
+
+      <form id="catalog-number-form" class="lookup-panel" role="tabpanel" aria-labelledby="tab-catalog" data-method-panel="catalog_number" hidden novalidate>
+        <label for="catalog-number">Catalog number</label>
+        <input id="catalog-number" name="catalog_number" type="text" autocomplete="off" required>
+        <p class="field-error" id="catalog-number-error"></p>
+        <label for="label-name">Label <span class="optional">(optional)</span></label>
+        <input id="label-name" name="label" type="text" autocomplete="off">
+        <button class="primary-button" type="submit">Search Discogs</button>
+      </form>
+
+      <details class="direct-release">
+        <summary>Have a Discogs Release ID?</summary>
+        <form id="release-id-form" novalidate>
+          <label for="release-id">Discogs Release ID</label>
+          <input id="release-id" name="release_id" type="number" inputmode="numeric" min="1" required>
+          <p class="field-error" id="release-id-error"></p>
+          <button class="secondary-button" type="submit">Retrieve release</button>
+        </form>
+      </details>
+
+      <details class="direct-release">
+        <summary>Open an existing Copy</summary>
+        <form id="record-lookup-form" novalidate>
+          <label for="record-lookup-id">VINYL ID</label>
+          <input id="record-lookup-id" name="vinyl_id" type="text" placeholder="VINYL-0001" autocomplete="off" required>
+          <p class="field-error" id="record-lookup-error"></p>
+          <button class="secondary-button" type="submit">Open Copy</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="step" id="step-candidates" data-step-panel="candidates" hidden>
+      <div class="step-heading">
+        <p class="step-kicker">Step 2</p>
+        <h2>Choose an album</h2>
+        <p id="submitted-query"></p>
+      </div>
+      <div id="candidate-results" class="candidate-grid" aria-label="Discogs candidates"></div>
+      <div id="candidate-empty" class="empty-state" hidden>
+        <h3>No candidates found</h3>
+        <p>Check the submitted details or try another lookup method.</p>
+        <button type="button" class="secondary-button" data-go-step="find">Change search</button>
+      </div>
+      <div class="action-row">
+        <button type="button" class="secondary-button" data-go-step="find">Back</button>
+        <button type="button" id="select-album" class="primary-button" disabled>Select album</button>
+      </div>
+    </section>
+
+    <section class="step" id="step-copy" data-step-panel="copy" hidden>
+      <div class="step-heading">
+        <p class="step-kicker">Step 3</p>
+        <h2>Your Copy details</h2>
+        <p id="selected-album">A permanent VINYL ID is assigned when you save.</p>
+      </div>
+      <form id="copy-form" novalidate>
+        <fieldset>
+          <legend>Location and ownership state</legend>
+          <label for="location">Location <span class="optional">(optional)</span></label>
+          <select id="location" name="location_id">
+            <option value="">No location selected</option>
+          </select>
+
+          <label for="sealed">Sealed</label>
+          <select id="sealed" name="sealed">
+            <option value="false">Not sealed</option>
+            <option value="true">Sealed</option>
+          </select>
+
+          <label for="playable-status">Playable status</label>
+          <select id="playable-status" name="playable_status">
+            <option value="unknown">Unknown</option>
+            <option value="playable">Playable</option>
+            <option value="sealed">Sealed</option>
+            <option value="do_not_play">Do not play</option>
+            <option value="damaged">Damaged</option>
+          </select>
+
+          <div id="loan-fields" hidden>
+            <label for="loaned-to">Loaned to <span aria-hidden="true">(required)</span></label>
+            <input id="loaned-to" name="loaned_to" type="text" autocomplete="off">
+            <p class="field-error" id="loaned-to-error"></p>
+            <label for="loaned-at">Loan date <span class="optional">(optional UTC ISO-8601)</span></label>
+            <input id="loaned-at" name="loaned_at" type="text" placeholder="2026-11-29T12:00:00Z">
+            <label for="loan-notes">Loan notes <span class="optional">(optional)</span></label>
+            <textarea id="loan-notes" name="loan_notes" rows="3"></textarea>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Condition</legend>
+          <label for="media-grade">Media grade</label>
+          <select id="media-grade" name="media_grade">
+            <option value="">Ungraded</option>
+            <option value="M">M</option><option value="NM">NM</option><option value="VG+">VG+</option><option value="VG">VG</option>
+            <option value="G+">G+</option><option value="G">G</option><option value="F">F</option><option value="P">P</option>
+          </select>
+
+          <label for="sleeve-grade">Sleeve grade</label>
+          <select id="sleeve-grade" name="sleeve_grade">
+            <option value="">Ungraded</option>
+            <option value="M">M</option><option value="NM">NM</option><option value="VG+">VG+</option><option value="VG">VG</option>
+            <option value="G+">G+</option><option value="G">G</option><option value="F">F</option><option value="P">P</option>
+          </select>
+
+          <label for="media-notes">Media condition notes</label>
+          <textarea id="media-notes" name="media_condition_notes" rows="3"></textarea>
+          <label for="sleeve-notes">Sleeve condition notes</label>
+          <textarea id="sleeve-notes" name="sleeve_condition_notes" rows="3"></textarea>
+        </fieldset>
+        <div class="action-row">
+          <button type="button" class="secondary-button" data-go-step="candidates">Back</button>
+          <button type="submit" class="primary-button">Save Copy</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="step" id="step-complete" data-step-panel="complete" hidden>
+      <div class="step-heading success-heading">
+        <p class="step-kicker">Step 4</p>
+        <h2>Record imported</h2>
+      </div>
+      <div id="complete-content" class="complete-content"></div>
+      <div class="action-row">
+        <button type="button" id="view-record" class="primary-button">View complete record</button>
+        <button type="button" id="refine-pressing-after-save" class="secondary-button">Refine pressing</button>
+        <button type="button" id="return-to-collection" class="secondary-button">Back to collection</button>
+        <button type="button" id="catalog-another" class="secondary-button">Catalog another record</button>
+      </div>
+    </section>
+
+    <section class="step" id="step-record" data-step-panel="record" hidden>
+      <div class="step-heading">
+        <p class="step-kicker">Complete catalog record</p>
+        <h2 id="record-title">Catalog record</h2>
+      </div>
+      <div id="record-content" class="record-content"></div>
+      <div class="action-row">
+        <button type="button" id="record-back-to-collection" class="secondary-button">Back to collection</button>
+        <button type="button" id="record-catalog-another" class="primary-button">Add a record</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

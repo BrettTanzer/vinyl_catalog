@@ -2,11 +2,14 @@
 
 **Status:** Planning specification  
 **Scope:** Canonical product, data, and deployment architecture  
-**Implementation status:** Migration 001, the SQLite database layer,
-`CatalogService`, and the minimal local FastAPI API are implemented. UI,
-provider integrations, media upload, and Home Assistant packaging remain
-unimplemented. See [development.md](./development.md). This document does not
-define SQLite DDL.
+**Implementation status:** SQLite migrations through version 3, the
+`CatalogService`, the local FastAPI API, Discogs cataloging, conservative
+MusicBrainz reference-duration enrichment, and a mobile collection-management
+UI with album-first add, collection browse/search, location editing, pressing
+refinement, and per-track reference details are implemented. Listener-driven
+identification, media upload, and Home Assistant packaging remain
+unimplemented. Cover-photo-assisted album search is deferred. See
+[development.md](./development.md). This document does not define SQLite DDL.
 
 ## 1. Purpose
 
@@ -86,6 +89,8 @@ A Copy represents Brett's actual physical copy of a Release. Each Copy has:
 - A Boolean `sealed` value and a distinct text `playable_status`.
 - An optional current Location.
 - Current loan recipient and optional loan date/notes when On Loan.
+- A pressing status (`unresolved`, `probable`, or `exact`); a Discogs release
+  ID may be linked when the pressing is probable or exact.
 
 Ownership is implicit because V1 is Brett's personal collection; ownership is
 not stored redundantly on each Copy.
@@ -158,10 +163,27 @@ by this metadata decision and remains an implementation choice.
   association entities.
 - Track supports nullable integer-millisecond `printed_duration_ms`,
   `catalog_duration_ms`, and `verified_duration_ms` values. A Track may have
-  no known duration.
+  no known duration. `catalog_duration_source` records whether a catalog
+  duration came from Discogs or MusicBrainz; a verified duration is measured.
 - Track supports nullable `transition_type` and `transition_notes`. Initial
   transition types are `standard_gap`, `short_gap`, `continuous`, `fade`,
   `spoken`, `applause`, and `unknown`.
+
+### Reference timing enrichment
+
+Discogs imports may populate a Release's tracklist, per-track credits, and
+catalog durations. MusicBrainz is an optional read-only source for filling
+missing catalog durations; it never replaces an existing duration. A candidate
+must match the normalized Album title, artist credit, and complete ordered
+tracklist, and there must be exactly one matching MusicBrainz Release. If there
+is no match or more than one match, the catalog remains unchanged. Requests
+respect a minimum one-request-per-second interval and use a descriptive
+User-Agent.
+
+The record detail UI presents stored printed, catalog, and verified durations,
+their available source/transition metadata, and per-track artist credits. It
+omits fields that are not known. This enrichment does not require a separate
+schema change; the existing nullable duration-source field records provenance.
 
 ### Artist
 

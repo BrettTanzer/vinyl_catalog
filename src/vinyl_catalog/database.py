@@ -8,7 +8,8 @@ from typing import Iterator, Mapping, Tuple, Union
 from uuid import uuid4
 
 
-SCHEMA_VERSION = 1
+INITIAL_SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 CATALOG_NAME = "Vinyl Catalog"
 VINYL_SEQUENCE_KEY = "copy_vinyl"
 INITIAL_LOCATIONS = (
@@ -19,7 +20,9 @@ INITIAL_LOCATIONS = (
 )
 
 _MIGRATIONS = {
-    1: Path(__file__).parent / "migrations" / "001_initial.sql",
+    INITIAL_SCHEMA_VERSION: Path(__file__).parent / "migrations" / "001_initial.sql",
+    2: Path(__file__).parent / "migrations" / "002_copy_pressing_status.sql",
+    3: Path(__file__).parent / "migrations" / "003_track_duration_source.sql",
 }
 _IDENTIFIER_TARGETS = {
     "artist": ("artist", "artist_id"),
@@ -48,7 +51,7 @@ def utc_timestamp() -> str:
 
 
 def _apply_initial_migration(connection: sqlite3.Connection) -> None:
-    migration_path = _MIGRATIONS[SCHEMA_VERSION]
+    migration_path = _MIGRATIONS[INITIAL_SCHEMA_VERSION]
     migration_sql = migration_path.read_text(encoding="utf-8")
 
     try:
@@ -60,7 +63,7 @@ def _apply_initial_migration(connection: sqlite3.Connection) -> None:
                 catalog_id, catalog_name, schema_version, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?)
             """,
-            (new_uuid(), CATALOG_NAME, SCHEMA_VERSION, now, now),
+            (new_uuid(), CATALOG_NAME, INITIAL_SCHEMA_VERSION, now, now),
         )
         connection.execute(
             """
@@ -80,12 +83,36 @@ def _apply_initial_migration(connection: sqlite3.Connection) -> None:
                 for name, location_type in INITIAL_LOCATIONS
             ],
         )
-        connection.execute("PRAGMA user_version = 1")
+        connection.execute(f"PRAGMA user_version = {INITIAL_SCHEMA_VERSION}")
         connection.commit()
     except Exception:
         if connection.in_transaction:
             connection.rollback()
         raise
+
+
+def _apply_pending_migrations(connection: sqlite3.Connection) -> None:
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise sqlite3.DatabaseError(
+            f"Database schema version {version} is not supported"
+        )
+    while version < SCHEMA_VERSION:
+        next_version = version + 1
+        migration_path = _MIGRATIONS.get(next_version)
+        if migration_path is None:
+            raise sqlite3.DatabaseError(
+                f"No migration is available for database schema version {next_version}"
+            )
+        try:
+            connection.executescript(
+                migration_path.read_text(encoding="utf-8")
+            )
+        except Exception:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
 
 
 def _validate_current_database(connection: sqlite3.Connection) -> None:
@@ -101,7 +128,7 @@ def _validate_current_database(connection: sqlite3.Connection) -> None:
     ).fetchall()
     if len(catalogs) != 1 or catalogs[0]["schema_version"] != SCHEMA_VERSION:
         raise sqlite3.DatabaseError(
-            "The database must contain exactly one Catalog row at schema version 1"
+            f"The database must contain exactly one Catalog row at schema version {SCHEMA_VERSION}"
         )
 
     sequence_rows = connection.execute(
@@ -151,11 +178,12 @@ def open_database(
         user_version = connection.execute("PRAGMA user_version").fetchone()[0]
         if user_version == 0:
             _apply_initial_migration(connection)
-        elif user_version != SCHEMA_VERSION:
+        elif user_version > SCHEMA_VERSION:
             raise sqlite3.DatabaseError(
                 f"Database schema version {user_version} is not supported"
             )
 
+        _apply_pending_migrations(connection)
         _validate_current_database(connection)
         return connection
     except Exception:

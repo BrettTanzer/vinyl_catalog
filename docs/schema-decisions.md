@@ -2,11 +2,11 @@
 
 **Status:** Planning log  
 **Purpose:** Record locked schema decisions and distinguish them from
-implementation details
+implementation details.
 
 This log is paired with [architecture.md](./architecture.md). O-01 through
 O-05 are Locked. The approved implementation decisions below translate those
-requirements without creating application or database artifacts.
+requirements into the current catalog schema and application.
 
 ## Decision status
 
@@ -42,11 +42,12 @@ requirements without creating application or database artifacts.
 | L-18 | Initial nullable media and sleeve grades are `M`, `NM`, `VG+`, `VG`, `G+`, `G`, `F`, and `P`. Keep `media_condition_notes` and `sleeve_condition_notes` as separate free-text fields. | Locked |
 | L-19 | `sealed` is Boolean; `playable_status` is separate text with initial values `playable`, `sealed`, `do_not_play`, `damaged`, and `unknown`. Do not infer playability from sealed state. | Locked |
 | L-20 | Use one-based integer ordering for Disc, Side, Track, and ordered Artist credits. Store the printed Side label separately. Track durations are nullable integer milliseconds; `transition_type` and `transition_notes` are nullable, with the approved initial transition types recorded in the architecture. | Locked |
-| L-21 | SQLite implementation conventions: UUIDs are canonical hyphenated TEXT; timestamps are application-supplied UTC ISO-8601 TEXT ending in Z; table names are singular; Identifier uses `identifier_type`; Catalog `schema_version` is integer 1; enable foreign keys on every connection. | Locked |
+| L-21 | SQLite implementation conventions: UUIDs are canonical hyphenated TEXT; timestamps are application-supplied UTC ISO-8601 TEXT ending in Z; table names are singular; Identifier uses `identifier_type`; Catalog `schema_version` starts at integer 1 and tracks applied migrations; enable foreign keys on every connection. | Locked |
 | L-22 | Copy deletion is permitted. Use RESTRICT for important relationships where appropriate and clean up dependencies deliberately. Keep a persistent `VINYL-####` high-water mark so deleted numbers are never reused; clear an Audio Reference's optional source-Copy link and deliberately remove Copy Image metadata before deletion. Do not automatically delete image files. | Locked |
 | L-23 | V1 Audio References use `storage_backend = local`; sample/fingerprint payloads remain outside SQLite, while their metadata and file references are stored in SQLite. Keep provider and normalized confidence in separate nullable fields; normalized confidence is nullable and uses 0.0–1.0 when present. Do not retain raw provider payloads or Identification Event status in V1. | Locked |
 | L-24 | Temporary Capture metadata remains outside `vinyl_catalog.db` in Vinyl Listener-owned temporary storage. Only permanent identification history and promoted Audio References belong in the Catalog database. | Locked |
 | L-25 | An Image targets exactly one Album or Copy, references local content, external content, or both, and supports a Boolean `is_primary`. At most one Image per Album or Copy is primary. | Locked |
+| L-26 | A Copy has `pressing_status` (`unresolved`, `probable`, or `exact`), defaulting to `unresolved`. A Discogs release ID is optional and may be linked only when the status is probable or exact. | Locked |
 
 ### O-02 Identifier V1 boundaries
 
@@ -100,8 +101,12 @@ metadata/file references inside it. Provider confidence remains separate from
 nullable normalized confidence in the 0.0–1.0 range. Temporary Capture
 metadata remains outside `vinyl_catalog.db`.
 
-These are documentation decisions only. They do not create SQL, migrations,
-database files, application code, or Home Assistant packaging. Home Assistant
+These decisions record approved scope and implementation choices. Schema and
+application changes are maintained under `src/vinyl_catalog/`; Home Assistant
 Green filesystem paths and mounts, media directory layouts, temporary-capture
-retention/cleanup mechanics, and future publishing details remain deferred
-because they are not needed to define the initial catalog schema.
+retention/cleanup mechanics, and future publishing details remain deferred.
+
+Catalog track durations record provider provenance in
+`catalog_duration_source` (`discogs` or `musicbrainz`). Independently verified
+durations represent measured timing; existing catalog durations without known
+provenance remain NULL rather than being attributed retroactively.
