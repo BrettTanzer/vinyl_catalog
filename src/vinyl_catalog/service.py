@@ -1164,6 +1164,53 @@ class CatalogService:
             self._update("track", "track_id", track_id, values)
         return self.get_track(track_id)
 
+    def fill_missing_catalog_durations(
+        self, release_id: str, durations: Mapping[str, object]
+    ) -> List[Dict[str, object]]:
+        if not isinstance(durations, Mapping):
+            raise ValidationError("Track durations must be supplied as a mapping")
+        normalized = {
+            _required_text(track_id, "track_id"): _optional_duration(
+                duration, "catalog_duration_ms"
+            )
+            for track_id, duration in durations.items()
+        }
+        normalized = {
+            track_id: duration
+            for track_id, duration in normalized.items()
+            if duration is not None
+        }
+        updated_track_ids = []
+        with self._atomic():
+            self._require_exists("release", "release_id", release_id, "Release")
+            for track_id, duration in normalized.items():
+                row = self.connection.execute(
+                    """
+                    SELECT track.catalog_duration_ms
+                    FROM track
+                    JOIN side ON side.side_id = track.side_id
+                    JOIN disc ON disc.disc_id = side.disc_id
+                    WHERE track.track_id = ? AND disc.release_id = ?
+                    """,
+                    (track_id, release_id),
+                ).fetchone()
+                if row is None:
+                    raise ValidationError(
+                        "A duration update references a Track outside this Release"
+                    )
+                if row["catalog_duration_ms"] is None:
+                    self.connection.execute(
+                        """
+                        UPDATE track
+                        SET catalog_duration_ms = ?,
+                            catalog_duration_source = 'musicbrainz'
+                        WHERE track_id = ? AND catalog_duration_ms IS NULL
+                        """,
+                        (duration, track_id),
+                    )
+                    updated_track_ids.append(track_id)
+        return [self.get_track(track_id) for track_id in updated_track_ids]
+
     def list_tracks(self, side_id: str) -> List[Dict[str, object]]:
         self._require_exists("side", "side_id", side_id, "Side")
         rows = self.connection.execute(

@@ -129,6 +129,22 @@ Copy location, grades, condition notes, sealed state, playable status, loan
 data, and personal photographs remain user-owned fields. `VINYL-####` values
 are allocated by `CatalogService`.
 
+## MusicBrainz duration completion
+
+The optional provider client and conservative matching logic are in
+`src/vinyl_catalog/musicbrainz.py`. No API key is required. The client sends a
+descriptive User-Agent, spaces request starts by at least one second, and uses
+an eight-second timeout by default. `MUSICBRAINZ_USER_AGENT` and
+`MUSICBRAINZ_TIMEOUT_SECONDS` can override those defaults.
+
+`POST /api/releases/{release_id}/durations/musicbrainz` searches MusicBrainz
+and fills only missing catalog durations when exactly one release matches the
+catalog album title, artist credit, and complete ordered tracklist. Existing
+durations are never overwritten; ambiguous or unmatched results make no
+changes. Provider errors are returned explicitly. The record detail page
+shows the action only when at least one track lacks a catalog duration.
+Fixture-backed tests do not require network access.
+
 ## Mobile cataloging frontend
 
 The same-origin frontend is served by the existing FastAPI application:

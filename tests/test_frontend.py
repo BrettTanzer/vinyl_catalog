@@ -70,7 +70,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("VINYL", html)
         self.assertIn("/api/collection", javascript)
         self.assertIn("Refine pressing", javascript)
-        self.assertIn("Change location", javascript)
+        self.assertIn('safeText(locationSection, "h3", "Location");', javascript)
+        self.assertIn("Fill missing durations from MusicBrainz", javascript)
+        self.assertIn("/durations/musicbrainz", javascript)
         self.assertIn("Delete copy", javascript)
         self.assertIn("/api/copies/${encodeURIComponent(record.copy.copy_id)}", javascript)
 
@@ -120,7 +122,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("selectPrimaryCandidate", javascript)
         self.assertIn("clearCandidateSelection", javascript)
         self.assertIn("canSelectPhysicalRecord", javascript)
-        self.assertIn("Pressing identification", javascript)
+        self.assertIn('safeText(pressingSection, "h4", "Pressing");', javascript)
         self.assertIn("/pressing/refine", javascript)
         self.assertIn("Start a new comparison", javascript)
         self.assertIn("/api/records/${encodeURIComponent(vinylId)}", javascript)
@@ -135,6 +137,39 @@ class FrontendContractTests(unittest.TestCase):
             javascript,
         )
         self.assertIn('button.textContent = "Save Copy";', javascript)
+
+    def test_record_detail_sections_and_track_metadata(self):
+        javascript = self.client.get("/static/app.js").text
+        css = self.client.get("/static/styles.css").text
+        render_record = javascript.split("function renderRecord(record)", 1)[1]
+
+        identity_position = render_record.index("container.appendChild(identity);")
+        identifiers_position = render_record.index(
+            "container.appendChild(identifierSection);"
+        )
+        location_position = render_record.index(
+            "container.appendChild(locationSection);"
+        )
+        copy_position = render_record.index("container.appendChild(copySection);")
+        tracks_position = render_record.index("container.appendChild(hierarchy);")
+        delete_position = render_record.index("container.appendChild(deleteSection);")
+        self.assertLess(identity_position, identifiers_position)
+        self.assertLess(identifiers_position, location_position)
+        self.assertLess(location_position, copy_position)
+        self.assertLess(copy_position, tracks_position)
+        self.assertLess(tracks_position, delete_position)
+
+        self.assertIn('identity.classList.add("has-cover")', render_record)
+        self.assertNotIn("Location: ${record.location.name}", render_record)
+        self.assertIn("copySection.appendChild(pressingSection)", render_record)
+        self.assertIn("track.printed_duration_ms", render_record)
+        self.assertIn("track.catalog_duration_source", render_record)
+        self.assertIn("track.verified_duration_ms", render_record)
+        self.assertIn("track.transition_notes", render_record)
+        self.assertIn("(track.artists || [])", render_record)
+        self.assertIn("credit.role?.trim()", render_record)
+        self.assertIn(".track-credits", css)
+        self.assertIn("font-size: 0.78rem", css)
 
     def test_candidate_selection_is_grouped_by_discogs_master(self):
         javascript = self.client.get("/static/app.js").text

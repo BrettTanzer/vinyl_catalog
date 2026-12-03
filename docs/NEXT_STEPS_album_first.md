@@ -47,7 +47,12 @@ Test cases:
 - **1.4 and 1.5 completed locally:** `POST /copies/{id}/pressing/refine` starts from the album's Discogs master versions; `POST .../answer`, `POST .../stop`, `GET .../state`, and `POST .../select` support the refinement. Each state is stored as an Identification Event and its candidate summaries/evidence. The Copy page preserves location/condition while linking the selected release and setting Probable or Exact. A saved Copy can be reopened by VINYL ID, and the completion page has a direct "Refine pressing" action. An active refinement can be restarted to refresh the candidate data. The mobile app opens to a searchable Collection view, with detail, location-edit, refinement, and confirmed-delete actions plus persistent Collection/Add navigation.
 - Listening-based matching from track recognition is not wired into this UI yet; it remains dependent on the later Vinyl Listener integration. The pure engine accepts track-count evidence when available.
 - **1.6 completed locally:** removed the legacy single-release questionnaire helper and endpoint after confirming no application clients relied on them.
-- Remove the old questionnaire path once the new one is covered by tests.
+
+## Step 1.7: MusicBrainz duration fill
+- **Completed locally:** `musicbrainz.py` searches a small set of releases with a descriptive User-Agent and a shared one-request-per-second limiter. It accepts a result only when album title, artist credit, and the complete ordered tracklist match; ambiguous and unmatched results do not change catalog data.
+- `POST /api/releases/{release_id}/durations/musicbrainz` fills only missing catalog durations and marks their source as `musicbrainz`. Existing Discogs or MusicBrainz values are preserved. Provider failures return explicit API errors.
+- The record detail page offers **Fill missing durations from MusicBrainz** only when durations are missing, with accessible progress/results and candidate details for unresolved matches. It displays the primary cover, places Identifiers second, groups Pressing under Copy, and shows available per-track durations, transition metadata, identifiers, and artist credits.
+- Tests use captured MusicBrainz JSON fixtures; no live provider call or credential is needed to run the suite.
 
 ## Commit plan
-One commit per step (1.1, 1.2, 1.3 + fixture, 1.4, 1.5, 1.6). Run the full test suite before each commit. Update docs/PLAN.md checkboxes and Session log.
+One commit per step (1.1, 1.2, 1.3 + fixture, 1.4, 1.5, 1.6, 1.7). Run the full test suite before each commit. Update docs/PLAN.md checkboxes and Session log.

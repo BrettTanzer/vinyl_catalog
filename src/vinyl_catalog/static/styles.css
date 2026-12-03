@@ -403,11 +403,30 @@ textarea { resize: vertical; }
   background: var(--bg);
 }
 
+.record-identity.has-cover {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.record-identity-details { min-width: 0; }
+.record-identity-details p { overflow-wrap: anywhere; }
+
 .candidate-card h3, .comparison-card h3, .complete-card h3,
 .record-section h3, .preview-section h3 {
   margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
+
+.copy-pressing {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.copy-pressing h4 { margin: 0 0 6px; }
+.copy-pressing p { margin: 0 0 8px; color: var(--muted); }
 
 .metadata {
   display: grid;
@@ -466,6 +485,16 @@ textarea { resize: vertical; }
   padding-left: 20px;
   overflow-wrap: anywhere;
 }
+
+.track-item { padding: 3px 0; }
+.track-details, .track-credits {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.track-credits { margin-top: 1px; }
 
 .warning-list { color: var(--accent-strong); }
 

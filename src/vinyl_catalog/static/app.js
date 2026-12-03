@@ -109,9 +109,9 @@ function safeExternalUrl(value) {
   }
 }
 
-async function apiRequest(path, options = {}) {
+async function apiRequest(path, options = {}, timeoutMs = 20000) {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 20000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(path, {
       ...options,
@@ -660,6 +660,48 @@ async function openCatalogRecord(vinylId, startPressing = false) {
   }
 }
 
+async function fillMissingDurations(record, button, statusElement) {
+  clearError();
+  button.disabled = true;
+  setStatus("Checking MusicBrainz for an exact release and tracklist match...", true);
+  let statusMessage = "";
+  try {
+    const result = await apiRequest(
+      `/api/releases/${encodeURIComponent(record.release.release_id)}/durations/musicbrainz`,
+      { method: "POST" },
+      120000,
+    );
+    statusMessage = result.message || "MusicBrainz lookup completed.";
+    if (result.status === "updated" || result.status === "no_missing_durations") {
+      const refreshed = await apiRequest(
+        `/api/records/${encodeURIComponent(record.copy.vinyl_id)}`,
+      );
+      renderRecord(refreshed);
+    } else {
+      statusElement.textContent = statusMessage;
+      if (result.candidates?.length) {
+        const candidateList = document.createElement("ul");
+        candidateList.className = "record-list";
+        result.candidates.forEach((candidate) => {
+          safeText(
+            candidateList,
+            "li",
+            `${candidate.title || "Untitled release"}${candidate.date ? ` (${candidate.date})` : ""} — ${candidate.id}`,
+          );
+        });
+        statusElement.appendChild(candidateList);
+      }
+    }
+  } catch (error) {
+    statusMessage = "MusicBrainz duration lookup failed.";
+    statusElement.textContent = statusMessage;
+    showError(error.message, error.code);
+  } finally {
+    button.disabled = false;
+    setStatus(statusMessage);
+  }
+}
+
 function renderRecord(record) {
   state.currentRecord = record;
   const container = document.querySelector("#record-content");
@@ -668,21 +710,53 @@ function renderRecord(record) {
     record.album?.title || "Catalog record";
 
   const identity = document.createElement("section");
-  identity.className = "record-section";
-  safeText(identity, "h3", record.copy?.vinyl_id || "VINYL ID unavailable");
+  identity.className = "record-section record-identity";
+  const primaryImage = (record.album?.images || []).find((image) => image.is_primary);
+  const imageUrl = safeExternalUrl(primaryImage?.external_url);
+  if (imageUrl) {
+    identity.classList.add("has-cover");
+    const image = document.createElement("img");
+    image.className = "record-cover";
+    image.src = imageUrl;
+    image.alt = `Cover art for ${record.album?.title || "record"}`;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      image.remove();
+      identity.classList.remove("has-cover");
+    });
+    identity.appendChild(image);
+  }
+  const identityDetails = document.createElement("div");
+  identityDetails.className = "record-identity-details";
+  safeText(identityDetails, "h3", record.copy?.vinyl_id || "VINYL ID unavailable");
   const artistNames = (record.album?.artists || [])
     .map((credit) => credit.credited_name || credit.artist?.canonical_name)
     .filter(Boolean);
-  if (artistNames.length) safeText(identity, "p", artistNames.join(", "));
+  if (artistNames.length) safeText(identityDetails, "p", artistNames.join(", "));
   if (record.release?.release_description) {
-    safeText(identity, "p", record.release.release_description);
+    safeText(identityDetails, "p", record.release.release_description);
   }
-  if (record.location?.name) safeText(identity, "p", `Location: ${record.location.name}`);
+  identity.appendChild(identityDetails);
   container.appendChild(identity);
+
+  const identifiers = [
+    ...(record.album?.identifiers || []).map((item) => `${item.identifier_type}: ${item.value}`),
+    ...(record.release?.identifiers || []).map((item) => `${item.identifier_type}: ${item.value}`),
+  ];
+  if (identifiers.length) {
+    const identifierSection = document.createElement("section");
+    identifierSection.className = "record-section";
+    safeText(identifierSection, "h3", "Identifiers");
+    const list = document.createElement("ul");
+    list.className = "record-list";
+    identifiers.forEach((identifier) => safeText(list, "li", identifier));
+    identifierSection.appendChild(list);
+    container.appendChild(identifierSection);
+  }
 
   const locationSection = document.createElement("section");
   locationSection.className = "record-section";
-  safeText(locationSection, "h3", "Change location");
+  safeText(locationSection, "h3", "Location");
   const locationForm = document.createElement("form");
   locationForm.className = "location-editor";
   const locationSelectId = `record-location-${record.copy.copy_id}`;
@@ -747,7 +821,6 @@ function renderRecord(record) {
   const copyMetadata = document.createElement("div");
   copyMetadata.className = "metadata";
   [
-    ["Pressing status", record.copy?.pressing_status],
     ["Media grade", record.copy?.media_grade],
     ["Sleeve grade", record.copy?.sleeve_grade],
     ["Sealed", record.copy?.sealed ? "Yes" : "No"],
@@ -758,16 +831,14 @@ function renderRecord(record) {
     if (value) safeText(copyMetadata, "span", `${label}: ${value}`);
   });
   copySection.appendChild(copyMetadata);
-  container.appendChild(copySection);
 
   const pressingSection = document.createElement("section");
-  pressingSection.className = "record-section";
-  pressingSection.classList.add("pressing-identification");
-  safeText(pressingSection, "h3", "Pressing identification");
+  pressingSection.className = "copy-pressing pressing-identification";
+  safeText(pressingSection, "h4", "Pressing");
   safeText(
     pressingSection,
     "p",
-    `Current status: ${record.copy?.pressing_status || "unresolved"}. Refine this Copy after adding it.`,
+    `Status: ${record.copy?.pressing_status || "unresolved"}`,
   );
   const refineButton = safeText(
     pressingSection,
@@ -782,11 +853,40 @@ function renderRecord(record) {
   const refinementPanel = document.createElement("div");
   refinementPanel.className = "pressing-refinement";
   pressingSection.appendChild(refinementPanel);
-  container.appendChild(pressingSection);
+  copySection.appendChild(pressingSection);
+  container.appendChild(copySection);
 
   const hierarchy = document.createElement("section");
   hierarchy.className = "record-section";
   safeText(hierarchy, "h3", "Discs and tracks");
+  const missingDurationCount = (record.discs || []).reduce(
+    (missing, disc) =>
+      missing +
+      (disc.sides || []).reduce(
+        (sideMissing, side) =>
+          sideMissing +
+          (side.tracks || []).filter(
+            (track) => track.catalog_duration_ms === null,
+          ).length,
+        0,
+      ),
+    0,
+  );
+  if (missingDurationCount > 0) {
+    const fillButton = safeText(
+      hierarchy,
+      "button",
+      "Fill missing durations from MusicBrainz",
+      "secondary-button",
+    );
+    fillButton.type = "button";
+    const timingStatus = safeText(hierarchy, "p", "", "timing-status");
+    timingStatus.setAttribute("role", "status");
+    timingStatus.setAttribute("aria-live", "polite");
+    fillButton.addEventListener("click", () =>
+      fillMissingDurations(record, fillButton, timingStatus),
+    );
+  }
   (record.discs || []).forEach((disc) => {
     safeText(hierarchy, "h4", `Disc ${disc.disc_number}`);
     (disc.sides || []).forEach((side) => {
@@ -794,29 +894,70 @@ function renderRecord(record) {
       const list = document.createElement("ul");
       list.className = "record-list";
       (side.tracks || []).forEach((track) => {
-        const duration = formatDuration(track.catalog_duration_ms);
-        const text = `${track.position}. ${track.title}${duration ? ` - ${duration}` : ""}`;
-        safeText(list, "li", text);
+        const item = document.createElement("li");
+        item.className = "track-item";
+        list.appendChild(item);
+        safeText(item, "span", `${track.position}. ${track.title}`, "track-title");
+
+        const details = [];
+        const catalogSource =
+          track.catalog_duration_source === "musicbrainz"
+            ? "MusicBrainz"
+            : track.catalog_duration_source === "discogs"
+              ? "Discogs"
+              : null;
+        [
+          ["Printed", track.printed_duration_ms],
+          [
+            catalogSource ? `Catalog (${catalogSource})` : "Catalog",
+            track.catalog_duration_ms,
+          ],
+          ["Verified", track.verified_duration_ms],
+        ].forEach(([label, value]) => {
+          const duration = formatDuration(value);
+          if (duration) details.push(`${label}: ${duration}`);
+        });
+        if (track.transition_type || track.transition_notes) {
+          if (track.transition_type) {
+            const transition = track.transition_type.replace(/_/g, " ");
+            details.push(
+              `Transition: ${transition}${track.transition_notes ? ` — ${track.transition_notes}` : ""}`,
+            );
+          } else {
+            details.push(`Transition notes: ${track.transition_notes}`);
+          }
+        }
+        const trackIdentifiers = (track.identifiers || []).map(
+          (identifier) => `${identifier.identifier_type}: ${identifier.value}`,
+        );
+        if (trackIdentifiers.length) {
+          details.push(`Identifiers: ${trackIdentifiers.join(", ")}`);
+        }
+        if (details.length) {
+          safeText(item, "span", details.join(" · "), "track-details");
+        }
+
+        const artistCredits = (track.artists || [])
+          .map((credit) => {
+            const name = credit.credited_name || credit.artist?.canonical_name;
+            if (!name) return "";
+            const role = credit.role?.trim();
+            return role ? `${role}: ${name}` : name;
+          })
+          .filter(Boolean);
+        if (artistCredits.length) {
+          safeText(
+            item,
+            "small",
+            `Credits: ${artistCredits.join(" · ")}`,
+            "track-credits",
+          );
+        }
       });
       hierarchy.appendChild(list);
     });
   });
   container.appendChild(hierarchy);
-
-  const identifiers = [
-    ...(record.album?.identifiers || []).map((item) => `${item.identifier_type}: ${item.value}`),
-    ...(record.release?.identifiers || []).map((item) => `${item.identifier_type}: ${item.value}`),
-  ];
-  if (identifiers.length) {
-    const identifierSection = document.createElement("section");
-    identifierSection.className = "record-section";
-    safeText(identifierSection, "h3", "Identifiers");
-    const list = document.createElement("ul");
-    list.className = "record-list";
-    identifiers.forEach((identifier) => safeText(list, "li", identifier));
-    identifierSection.appendChild(list);
-    container.appendChild(identifierSection);
-  }
 
   const deleteSection = document.createElement("section");
   deleteSection.className = "record-section delete-copy-section";
@@ -835,20 +976,6 @@ function renderRecord(record) {
   deleteButton.type = "button";
   deleteButton.addEventListener("click", () => deleteCatalogCopy(record.copy));
   container.appendChild(deleteSection);
-
-  const primaryImage = (record.album?.images || []).find((image) => image.is_primary);
-  const imageUrl = safeExternalUrl(primaryImage?.external_url);
-  if (imageUrl) {
-    const imageSection = document.createElement("section");
-    imageSection.className = "record-section";
-    const image = document.createElement("img");
-    image.src = imageUrl;
-    image.alt = "";
-    image.loading = "eager";
-    image.addEventListener("error", () => image.remove());
-    imageSection.appendChild(image);
-    container.appendChild(imageSection);
-  }
 }
 
 async function saveRecordLocation(event, record, locationSelect, borrowerInput) {

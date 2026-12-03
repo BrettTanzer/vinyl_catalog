@@ -28,6 +28,17 @@ from .discogs import (
     MalformedResponseError,
     ProviderUnavailableError,
 )
+from .musicbrainz import (
+    MusicBrainzClient,
+    MusicBrainzError,
+    MusicBrainzMalformedResponseError,
+    MusicBrainzNetworkError,
+    MusicBrainzNotFoundError,
+    MusicBrainzRateLimitError,
+    MusicBrainzTimeoutError,
+    MusicBrainzUnavailableError,
+    find_matching_release,
+)
 from .cataloging import (
     build_import_preview,
     compare_releases,
@@ -776,6 +787,7 @@ def _pressing_refinement_payload(
 def create_app(
     database_path: Optional[Union[str, Path]] = None,
     discogs_client: Optional[DiscogsClient] = None,
+    musicbrainz_client: Optional[MusicBrainzClient] = None,
 ) -> FastAPI:
     """Create the API app; tests may supply an isolated database path."""
     if database_path is None:
@@ -799,6 +811,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.discogs_client = discogs_client
+    app.state.musicbrainz_client = musicbrainz_client
     router = APIRouter(
         prefix="/api",
         responses={
@@ -868,6 +881,53 @@ def create_app(
         if app.state.discogs_client is None:
             app.state.discogs_client = DiscogsClient()
         return app.state.discogs_client
+
+    def musicbrainz_provider() -> MusicBrainzClient:
+        if app.state.musicbrainz_client is None:
+            app.state.musicbrainz_client = MusicBrainzClient()
+        return app.state.musicbrainz_client
+
+    def musicbrainz_error_response(error: MusicBrainzError) -> JSONResponse:
+        if isinstance(error, MusicBrainzRateLimitError):
+            details = []
+            if error.retry_after:
+                details.append({
+                    "location": "header",
+                    "message": f"Retry after {error.retry_after}",
+                    "type": "rate_limit",
+                })
+            return _error_response(
+                503,
+                error.code,
+                "MusicBrainz temporarily limited or unavailable for this request.",
+                details,
+            )
+        if isinstance(error, MusicBrainzNotFoundError):
+            return _error_response(
+                404, error.code, "The MusicBrainz release was not found."
+            )
+        if isinstance(error, MusicBrainzTimeoutError):
+            return _error_response(
+                504, error.code, "The MusicBrainz request timed out."
+            )
+        if isinstance(error, MusicBrainzNetworkError):
+            return _error_response(
+                503, error.code, "Could not connect to MusicBrainz."
+            )
+        if isinstance(error, MusicBrainzMalformedResponseError):
+            return _error_response(
+                502, error.code, "MusicBrainz returned a malformed response."
+            )
+        if isinstance(error, MusicBrainzUnavailableError):
+            message = (
+                f"MusicBrainz returned HTTP {error.status_code}."
+                if error.status_code is not None
+                else "MusicBrainz is unavailable."
+            )
+            return _error_response(502, error.code, message)
+        return _error_response(
+            502, error.code, "The MusicBrainz integration encountered an error."
+        )
 
     def provider_error_response(error: DiscogsError) -> JSONResponse:
         if isinstance(error, MissingConfigurationError):
@@ -1296,6 +1356,100 @@ def create_app(
     )
     def list_discs(release_id: str, service: CatalogService = service_dep):
         return service.list_discs(release_id)
+
+    @router.post(
+        "/releases/{release_id}/durations/musicbrainz",
+        summary="Fill missing track durations from MusicBrainz",
+    )
+    def fill_musicbrainz_durations(
+        release_id: str, service: CatalogService = service_dep
+    ):
+        release = service.get_release(release_id)
+        album = service.get_album(release["album_id"])
+        artist_names = [
+            credit.get("credited_name")
+            or credit["artist"]["canonical_name"]
+            for credit in service.list_album_artists(album["album_id"])
+        ]
+        local_tracks = []
+        for disc in service.list_discs(release_id):
+            for side in service.list_sides(disc["disc_id"]):
+                local_tracks.extend(service.list_tracks(side["side_id"]))
+
+        missing_tracks = [
+            track for track in local_tracks
+            if track["catalog_duration_ms"] is None
+        ]
+        if not missing_tracks:
+            return {
+                "status": "no_missing_durations",
+                "message": "All tracks already have catalog durations.",
+                "updated_track_count": 0,
+                "updated_tracks": [],
+                "candidates": [],
+            }
+
+        try:
+            match = find_matching_release(
+                musicbrainz_provider(),
+                album_title=album["title"],
+                artist_names=artist_names,
+                track_titles=[track["title"] for track in local_tracks],
+            )
+        except MusicBrainzError as error:
+            return musicbrainz_error_response(error)
+
+        if match["status"] != "matched":
+            message = (
+                "More than one MusicBrainz release matched; no durations were changed."
+                if match["status"] == "ambiguous"
+                else (
+                    "No MusicBrainz release matched the album, artists, and complete "
+                    "ordered tracklist; no durations were changed."
+                )
+            )
+            return {
+                "status": match["status"],
+                "message": message,
+                "updated_track_count": 0,
+                "updated_tracks": [],
+                "candidates": match["candidates"],
+            }
+
+        updates = {
+            local_track["track_id"]: musicbrainz_track["duration_ms"]
+            for local_track, musicbrainz_track in zip(
+                local_tracks, match["tracks"]
+            )
+            if local_track["catalog_duration_ms"] is None
+            and musicbrainz_track["duration_ms"] is not None
+        }
+        updated_tracks = service.fill_missing_catalog_durations(
+            release_id, updates
+        )
+        return {
+            "status": "updated" if updated_tracks else "matched_no_durations",
+            "message": (
+                f"Filled {len(updated_tracks)} missing track duration(s) from MusicBrainz."
+                if updated_tracks
+                else (
+                    "The matching MusicBrainz release has no durations for the "
+                    "tracks that are missing them."
+                )
+            ),
+            "musicbrainz_release_id": match["release"]["id"],
+            "updated_track_count": len(updated_tracks),
+            "updated_tracks": [
+                {
+                    "track_id": track["track_id"],
+                    "title": track["title"],
+                    "catalog_duration_ms": track["catalog_duration_ms"],
+                    "catalog_duration_source": track["catalog_duration_source"],
+                }
+                for track in updated_tracks
+            ],
+            "candidates": [],
+        }
 
     @router.get(
         "/discs/{disc_id}",

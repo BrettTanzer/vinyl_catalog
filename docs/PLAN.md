@@ -26,7 +26,7 @@ Details: docs/NEXT_STEPS_album_first.md
 - [x] 1.4 API endpoints: start refinement for a Copy, answer, get state/outcome, and select a candidate. Answers and candidate evidence are persisted with Identification Events/Candidates; applying a selection reuses the existing Copy and preserves its condition/location.
 - [x] 1.5 Mobile UI: a collection-first home view supports searching/filtering copies by title, artist, location, and pressing status; cards show cover art, release year, and actions for detail, refinement, and confirmed deletion. Detail view supports location edits and refinement, with persistent Collection/Add navigation and an empty-collection onboarding action.
 - [x] 1.6 Retire the old single-release pressing questionnaire helper and endpoint
-- [ ] 1.7 MusicBrainz duration fill (lookup by release/recording; respect rate limit 1 req/s; set a proper User-Agent); tests with recorded fixtures
+- [x] 1.7 MusicBrainz duration fill (lookup by release/recording; respect rate limit 1 req/s; set a proper User-Agent); tests with recorded fixtures
 - [ ] 1.8 Merge to main when stable; update docs/architecture.md and the checkpoint
 
 ## Phase 2: Listener diagnostics (repo vinyl_listener)
@@ -57,9 +57,13 @@ Details: docs/NEXT_STEPS_album_first.md
 - [ ] 5.3 Decide whether NFC is needed at all
 - Deferred: local DNS/AdGuard, chrome-free HomeView, native app, multiroom, large-scale NFC
 
+## Good ideas not yet implemented
+- **Cover-photo-assisted album identification:** Let the user photograph or select an album cover, use local OCR/barcode recognition and optionally evaluate image-web matching to suggest a Discogs Master, then require confirmation. A cover image is for album-level identification, not reliable pressing selection. Before building a bulk workflow, test a representative set of the user's collection and measure correct-master matches, manual corrections, cost, and privacy implications of any third-party image service.
+
 ## Session log
 - 2026-12-02: Repo state verified; single-candidate fix pushed (8c0cb66); branch pressing-identification created; album-first decision made; Bleach fixture captured and analyzed. Next: 1.1.
 - 2026-12-02: Completed step 1.1 locally: added schema v2 pressing fields and migration, master-to-representative-release selection, and direct album-first Copy save with `unresolved` status. Full test suite passes.
 - 2026-12-02: Implemented steps 1.3–1.5 locally: Discogs master-version comparison, evidence-aware two-question refinement, persisted question/candidate history, and a Copy-page flow that updates the existing Copy to a selected release. Discogs-missing attributes keep candidates in the result, so matching a known color can be Probable rather than falsely Exact. Listening-based track identification still depends on the later Listener integration.
 - 2026-12-02: Completed step 1.2 locally: release imports preserve Discogs tracklists, disc/side ordering and duration values; catalog durations now store Discogs/MusicBrainz provenance, and migration 003 preserves prior timing values with unknown provenance left NULL. Measured values remain represented by `verified_duration_ms`. Full suite: 61 tests passed.
 - 2026-12-02: Completed step 1.6 locally: removed the obsolete single-release question generator and its API route; the candidate-comparison refinement flow remains. Full suite: 62 tests passed.
+- 2026-12-02: Completed step 1.7 locally: MusicBrainz lookup requires an exact album, artist, and ordered-tracklist match, respects the one-request-per-second limit, and fills only missing catalog durations. Added the record-page action, fixture-backed tests, provider error handling, and per-track timing/credit details. Full suite: 73 tests passed.
