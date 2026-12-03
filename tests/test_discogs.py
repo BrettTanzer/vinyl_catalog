@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from vinyl_catalog.api import create_app
 from vinyl_catalog.cataloging import (
-    generate_pressing_questions,
     map_release_detail,
     map_tracklist,
     parse_duration,
@@ -18,6 +17,7 @@ from vinyl_catalog.discogs import (
     AuthenticationError,
     DiscogsClient,
     MalformedResponseError,
+    ProviderUnavailableError,
     RateLimitError,
 )
 
@@ -76,6 +76,34 @@ class DiscogsClientTests(unittest.TestCase):
         self.assertEqual(response["results"][0]["id"], 123)
         self.assertEqual(response["rate_limit"]["remaining"], "59")
 
+    def test_master_detail_uses_the_master_endpoint(self):
+        seen = {}
+
+        def opener(request, timeout):
+            seen["url"] = request.full_url
+            return MockResponse({"id": 456, "main_release": 123})
+
+        client = DiscogsClient(token="test", opener=opener)
+        result = client.get_master(456)
+        self.assertEqual(seen["url"], "https://api.discogs.com/masters/456")
+        self.assertEqual(result["detail"]["main_release"], 123)
+
+    def test_master_versions_are_paginated(self):
+        requests = []
+
+        def opener(request, timeout):
+            requests.append(request.full_url)
+            page = 1 if request.full_url.endswith("page=1") else 2
+            return MockResponse({
+                "versions": [{"id": page}],
+                "pagination": {"pages": 2},
+            })
+
+        result = DiscogsClient(token="test", opener=opener).get_master_versions(456)
+        self.assertEqual([item["id"] for item in result["versions"]], [1, 2])
+        self.assertEqual(len(requests), 2)
+        self.assertIn("/masters/456/versions", requests[0])
+
     def test_authentication_rate_limit_and_invalid_json_errors(self):
         def auth_opener(request, timeout):
             raise HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO())
@@ -101,6 +129,25 @@ class DiscogsClientTests(unittest.TestCase):
         with self.assertRaises(MalformedResponseError):
             DiscogsClient(token="test", opener=bad_json_opener).search({"barcode": "1"})
 
+    def test_bad_request_message_is_sanitized_and_token_redacted(self):
+        token = "private-test-token"
+
+        def bad_request_opener(request, timeout):
+            raise HTTPError(
+                request.full_url,
+                400,
+                "Bad Request",
+                {},
+                io.BytesIO(
+                    json.dumps({"message": f"Invalid value {token}"}).encode("utf-8")
+                ),
+            )
+
+        client = DiscogsClient(token=token, opener=bad_request_opener)
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            client.search({"barcode": "1"})
+        self.assertEqual(raised.exception.provider_message, "Invalid value [redacted]")
+
 
 class DiscogsMappingTests(unittest.TestCase):
     def test_single_and_double_lp_track_mapping_and_duration(self):
@@ -115,8 +162,15 @@ class DiscogsMappingTests(unittest.TestCase):
             single["discs"][0]["sides"][0]["tracks"][0]["catalog_duration_ms"],
             195000,
         )
+        self.assertEqual(
+            single["discs"][0]["sides"][0]["tracks"][0]["catalog_duration_source"],
+            "discogs",
+        )
         self.assertIsNone(
             single["discs"][0]["sides"][1]["tracks"][0]["catalog_duration_ms"]
+        )
+        self.assertIsNone(
+            single["discs"][0]["sides"][1]["tracks"][0]["catalog_duration_source"]
         )
 
         double = map_tracklist({
@@ -130,26 +184,11 @@ class DiscogsMappingTests(unittest.TestCase):
         self.assertEqual([disc["disc_number"] for disc in double["discs"]], [1, 2])
         self.assertEqual(parse_duration("invalid"), None)
 
-    def test_unmapped_position_preview_warning_and_pressing_questions(self):
+    def test_unmapped_position_generates_preview_warning(self):
         mapped = map_tracklist({
             "tracklist": [{"position": "DVD1", "title": "Video"}]
         })
         self.assertTrue(mapped["warnings"])
-
-        detail = map_release_detail({
-            "id": 100,
-            "title": "Example",
-            "year": 1977,
-            "country": "US",
-            "labels": [{"name": "Label", "catno": "CAT-1"}],
-            "formats": [{"qty": "1", "descriptions": ["Reissue"]}],
-            "identifiers": [{"type": "Barcode", "value": "123"}],
-            "tracklist": [],
-            "artists": [{"name": "Artist", "id": 55}],
-        })
-        questions = generate_pressing_questions(detail)
-        self.assertIn("Does the barcode match 123?", questions)
-        self.assertFalse(any("winner" in item for item in questions))
 
 
 class DiscogsAPITests(unittest.TestCase):
@@ -169,6 +208,30 @@ class DiscogsAPITests(unittest.TestCase):
             response = test_client.get("/api/cataloging/discogs/releases/123")
             self.assertEqual(response.status_code, 401)
             self.assertNotIn("bad", response.text)
+
+    def test_provider_http_status_is_returned_for_unavailable_responses(self):
+        class UnavailableClient(DiscogsClient):
+            def search(self, params):
+                raise ProviderUnavailableError(
+                    "Discogs returned HTTP 503",
+                    status_code=503,
+                    provider_message="Temporary upstream error",
+                )
+
+        app = create_app(
+            self.database_path,
+            discogs_client=UnavailableClient(token="test"),
+        )
+        with TestClient(app) as test_client:
+            response = test_client.post(
+                "/api/cataloging/discogs/search/barcode",
+                json={"barcode": "123"},
+            )
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(
+            response.json()["error"]["message"],
+            "Discogs returned HTTP 503. Temporary upstream error",
+        )
 
     def test_preview_has_no_database_side_effect_or_vinyl_id(self):
         class DetailClient(DiscogsClient):
@@ -202,6 +265,14 @@ class DiscogsAPITests(unittest.TestCase):
             self.assertFalse(preview["vinyl_id_allocated"])
             self.assertEqual(preview["database_rows_created"], 0)
             self.assertIn("location", preview["unknown_copy_fields"])
+
+    def test_legacy_pressing_questionnaire_endpoint_is_removed(self):
+        app = create_app(self.database_path, discogs_client=DiscogsClient(token="test"))
+        with TestClient(app) as test_client:
+            response = test_client.get(
+                "/api/cataloging/discogs/releases/123/questions"
+            )
+        self.assertEqual(response.status_code, 404)
 
     def test_explicit_import_reuses_release_and_allocates_second_vinyl_id(self):
         class DetailClient(DiscogsClient):
@@ -255,6 +326,15 @@ class DiscogsAPITests(unittest.TestCase):
                 first.json()["release"]["release_id"],
                 second.json()["release"]["release_id"],
             )
+            imported_tracks = [
+                track
+                for disc in first.json()["discs"]
+                for side in disc["sides"]
+                for track in side["tracks"]
+            ]
+            self.assertEqual(imported_tracks[0]["catalog_duration_ms"], 180000)
+            self.assertEqual(imported_tracks[0]["catalog_duration_source"], "discogs")
+            self.assertIsNone(imported_tracks[1]["catalog_duration_source"])
 
             unconfirmed = test_client.post(
                 "/api/cataloging/discogs/import",

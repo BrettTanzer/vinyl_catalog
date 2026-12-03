@@ -117,14 +117,14 @@ Cataloging routes are under `/api/cataloging/discogs`:
 - `POST /search/catalog-number`
 - `GET /releases/{release_id}`
 - `POST /compare`
-- `GET /releases/{release_id}/questions`
 - `POST /preview`
 - `POST /import`
 
 The workflow is search, select and compare, retrieve detail, preview, and only
 then perform an explicit confirmed import. Previews and searches create no
 catalog rows and do not allocate a VINYL ID. Provider duration is stored only
-as catalog duration; Discogs does not supply independently verified timing.
+as catalog duration with its provider recorded; Discogs does not supply
+independently verified timing.
 Copy location, grades, condition notes, sealed state, playable status, loan
 data, and personal photographs remain user-owned fields. `VINYL-####` values
 are allocated by `CatalogService`.

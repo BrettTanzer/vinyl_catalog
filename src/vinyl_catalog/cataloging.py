@@ -175,10 +175,12 @@ def map_tracklist(detail: dict[str, Any]) -> dict[str, Any]:
             {"side_label": side_label, "position": len(sides) + 1, "tracks": []},
         )
         track_position = int(track_number_text) if track_number_text.isdigit() else len(side["tracks"]) + 1
+        duration_ms = parse_duration(track.get("duration"))
         side["tracks"].append({
             "title": title,
             "position": track_position,
-            "catalog_duration_ms": parse_duration(track.get("duration")),
+            "catalog_duration_ms": duration_ms,
+            "catalog_duration_source": "discogs" if duration_ms is not None else None,
             "provider_position": position,
             "extraartists": track.get("extraartists") if isinstance(track.get("extraartists"), list) else [],
         })
@@ -261,52 +263,6 @@ def get_release_detail(client: DiscogsClient, release_id: int) -> dict[str, Any]
         "detail": map_release_detail(response["detail"]),
         "rate_limit": response["rate_limit"],
     }
-
-
-def generate_pressing_questions(detail: dict[str, Any]) -> list[str]:
-    questions: list[str] = []
-    if detail.get("country"):
-        questions.append("Which country is printed on the sleeve or label?")
-    if detail.get("year"):
-        questions.append("Which release year appears on the sleeve or label?")
-    if detail.get("catalog_numbers"):
-        questions.append("Which catalog number appears on the sleeve or label?")
-    identifiers = detail.get("identifiers", [])
-    barcode_values = [
-        item.get("value") for item in identifiers
-        if isinstance(item, dict)
-        and item.get("type") in ("Barcode", "EAN", "UPC")
-        and isinstance(item.get("value"), str)
-    ]
-    if barcode_values:
-        questions.append(f'Does the barcode match {", ".join(barcode_values)}?')
-    matrix_values = [
-        item.get("value") for item in identifiers
-        if isinstance(item, dict)
-        and item.get("type") == "Matrix / Runout"
-        and isinstance(item.get("value"), str)
-    ]
-    if matrix_values:
-        questions.append("What matrix/runout text appears on the record?")
-    for format_item in detail.get("formats", []):
-        if isinstance(format_item, dict):
-            qty = format_item.get("qty")
-            if isinstance(qty, str) and qty.isdigit():
-                questions.append(
-                    "Is this a single LP or double LP?"
-                    if int(qty) == 1
-                    else f"Does the record contain {qty} vinyl discs?"
-                )
-            descriptions = format_item.get("descriptions")
-            if isinstance(descriptions, list) and descriptions:
-                questions.append(
-                    "Does the label description match "
-                    + ", ".join(str(value) for value in descriptions)
-                    + "?"
-                )
-    if detail.get("notes"):
-        questions.append("Does the Discogs pressing note match your physical copy?")
-    return list(dict.fromkeys(questions))
 
 
 def compare_releases(details: Iterable[dict[str, Any]]) -> dict[str, Any]:
@@ -506,6 +462,7 @@ def import_release(
     *,
     confirmation: bool,
     copy_fields: dict[str, Any],
+    existing_copy_id: Optional[str] = None,
 ) -> dict[str, Any]:
     if confirmation is not True:
         raise ValidationError(
@@ -658,6 +615,7 @@ def import_release(
                             track_data["title"],
                             position=track_data["position"],
                             catalog_duration_ms=track_data["catalog_duration_ms"],
+                            catalog_duration_source=track_data["catalog_duration_source"],
                             verified_duration_ms=None,
                         )
                         for extra in track_data.get("extraartists", []):
@@ -700,10 +658,19 @@ def import_release(
                 )
                 primary_selected = True
 
-        copy = service.create_copy(
-            release_id,
-            **copy_fields,
-        )
+        if existing_copy_id is None:
+            copy = service.create_copy(release_id, **copy_fields)
+        else:
+            existing_copy = service.get_copy(existing_copy_id)
+            existing_release = service.get_release(existing_copy["release_id"])
+            selected_release = service.get_release(release_id)
+            if existing_release["album_id"] != selected_release["album_id"]:
+                raise ValidationError(
+                    "The selected pressing must belong to the Copy's existing album"
+                )
+            updated_fields = dict(copy_fields)
+            updated_fields["release_id"] = release_id
+            copy = service.update_copy(existing_copy_id, **updated_fields)
         if owns_transaction:
             connection.commit()
         return service.get_catalog_record(copy["vinyl_id"])

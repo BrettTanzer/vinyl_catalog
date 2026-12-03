@@ -306,6 +306,7 @@ duration sources and a minimal transition field.
 | `title` | `TEXT` | Required | Human-readable Track title. |
 | `printed_duration_ms` | `INTEGER` | Nullable | Printed duration in milliseconds. |
 | `catalog_duration_ms` | `INTEGER` | Nullable | Catalog duration in milliseconds. |
+| `catalog_duration_source` | `TEXT` | Nullable | `discogs` or `musicbrainz` when the catalog duration's provider is known. |
 | `verified_duration_ms` | `INTEGER` | Nullable | Independently verified duration in milliseconds. |
 | `transition_type` | `TEXT` | Nullable | `standard_gap`, `short_gap`, `continuous`, `fade`, `spoken`, `applause`, or `unknown`. |
 | `transition_notes` | `TEXT` | Nullable | Optional notes for Vinyl Listener. |
@@ -314,6 +315,7 @@ duration sources and a minimal transition field.
 - **Foreign keys:** `side_id` → `side.side_id`, `RESTRICT`.
 - **Uniqueness:** `(side_id, position)`.
 - **Integrity:** `position > 0`; each duration, when present, is nonnegative;
+  `catalog_duration_source`, when present, is `discogs` or `musicbrainz`;
   `transition_type`, when present, uses the approved vocabulary.
 - **Indexes:** The unique position constraint supports ordered Track lookup.
 - **Relationships:** Each Track belongs to one Side and may have multiple

@@ -43,7 +43,7 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(
             health.json(),
-            {"status": "ok", "database": "available", "schema_version": 1},
+            {"status": "ok", "database": "available", "schema_version": 3},
         )
 
         locations = self.client.get("/api/locations")
@@ -147,6 +147,8 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(first["vinyl_id"], "VINYL-0001")
         self.assertEqual(second["vinyl_id"], "VINYL-0002")
+        self.assertEqual(first["pressing_status"], "unresolved")
+        self.assertIsNone(first["discogs_release_id"])
         self.assertIsNone(first["location_id"])
         self.assertEqual(
             self.client.get(f"/api/copies/{first['copy_id']}").status_code, 200
@@ -170,6 +172,18 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(invalid_status.status_code, 422)
         self.assertIn("error", invalid_status.json())
+        invalid_pressing_status = self.client.post(
+            f"/api/releases/{release['release_id']}/copies",
+            json={"pressing_status": "confirmed"},
+        )
+        self.assertEqual(invalid_pressing_status.status_code, 422)
+        linked_pressing = self._create_copy(
+            release["release_id"],
+            pressing_status="probable",
+            discogs_release_id=123,
+        )
+        self.assertEqual(linked_pressing["pressing_status"], "probable")
+        self.assertEqual(linked_pressing["discogs_release_id"], 123)
         arbitrary_id = self.client.post(
             f"/api/releases/{release['release_id']}/copies",
             json={"vinyl_id": "VINYL-0099"},
@@ -230,6 +244,7 @@ class CatalogAPITests(unittest.TestCase):
                 "position": 2,
                 "printed_duration_ms": 180000,
                 "catalog_duration_ms": 181000,
+                "catalog_duration_source": "musicbrainz",
                 "verified_duration_ms": 180250,
                 "transition_type": "continuous",
                 "transition_notes": "No gap",
@@ -248,7 +263,16 @@ class CatalogAPITests(unittest.TestCase):
             ["First track", "Second track"],
         )
         self.assertEqual(tracks.json()[1]["verified_duration_ms"], 180250)
+        self.assertEqual(
+            tracks.json()[1]["catalog_duration_source"], "musicbrainz"
+        )
         self.assertEqual(tracks.json()[1]["transition_type"], "continuous")
+        cleared_duration = self.client.patch(
+            f"/api/tracks/{later.json()['track_id']}",
+            json={"catalog_duration_ms": None},
+        )
+        self.assertEqual(cleared_duration.status_code, 200)
+        self.assertIsNone(cleared_duration.json()["catalog_duration_source"])
         self.assertEqual(
             self.client.patch(
                 f"/api/tracks/{later.json()['track_id']}",
@@ -423,6 +447,54 @@ class CatalogAPITests(unittest.TestCase):
         missing = self.client.get("/api/records/VINYL-9999")
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.json()["error"]["code"], "not_found")
+
+    def test_collection_list_has_card_metadata_and_supports_copy_management(self):
+        artist = self.client.post(
+            "/api/artists",
+            json={"canonical_name": "Nirvana", "artist_type": "group"},
+        ).json()
+        album, release = self._create_album_release(
+            "Bleach", "US, 1989, SP 34, LP, Album"
+        )
+        self.client.put(
+            f"/api/albums/{album['album_id']}/artists",
+            json={"artists": [{"artist_id": artist["artist_id"], "role": "primary"}]},
+        )
+        locations = {
+            item["name"]: item["location_id"]
+            for item in self.client.get("/api/locations").json()
+        }
+        copy = self._create_copy(
+            release["release_id"], location_id=locations["NYC Home"]
+        )
+        self.client.post(
+            f"/api/albums/{album['album_id']}/images",
+            json={
+                "external_url": "https://example.test/bleach.jpg",
+                "is_primary": True,
+            },
+        )
+
+        collection = self.client.get("/api/collection")
+        self.assertEqual(collection.status_code, 200, collection.text)
+        self.assertEqual(len(collection.json()), 1)
+        item = collection.json()[0]
+        self.assertEqual(item["vinyl_id"], copy["vinyl_id"])
+        self.assertEqual(item["album_title"], "Bleach")
+        self.assertEqual(item["artist_names"], "Nirvana")
+        self.assertEqual(item["release_year"], 1989)
+        self.assertEqual(item["cover_art_url"], "https://example.test/bleach.jpg")
+
+        moved = self.client.patch(
+            f"/api/copies/{copy['copy_id']}",
+            json={"location_id": locations["Seattle Home"]},
+        )
+        self.assertEqual(moved.status_code, 200, moved.text)
+        self.assertEqual(moved.json()["location_id"], locations["Seattle Home"])
+
+        deleted = self.client.delete(f"/api/copies/{copy['copy_id']}")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertEqual(self.client.get("/api/collection").json(), [])
 
     def test_protected_deletion_errors_and_unsupported_routes(self):
         album, release = self._create_album_release()

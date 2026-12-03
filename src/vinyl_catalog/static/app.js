@@ -1,17 +1,21 @@
 "use strict";
 
 const state = {
-  activeStep: "find",
+  activeStep: "collection",
   searchMethod: "barcode",
   searchQuery: null,
   candidates: [],
   comparisonIds: [],
   selectedReleaseId: null,
+  selectedCandidate: null,
   releaseDetail: null,
   questions: [],
   preview: null,
   copyValues: null,
   importResult: null,
+  currentRecord: null,
+  collection: [],
+  locations: [],
   loading: false,
 };
 
@@ -152,7 +156,7 @@ async function apiRequest(path, options = {}) {
 }
 
 function goToStep(step) {
-  const allowed = ["find", "candidates", "compare", "preview", "copy", "confirm", "complete", "record"];
+  const allowed = ["collection", "find", "candidates", "copy", "complete", "record"];
   if (!allowed.includes(step)) return;
   state.activeStep = step;
   document.querySelectorAll("[data-step-panel]").forEach((panel) => {
@@ -162,6 +166,8 @@ function goToStep(step) {
     if (item.dataset.step === step) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
   });
+  document.querySelector(".progress").hidden =
+    step === "collection" || step === "record";
   clearError();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -169,8 +175,7 @@ function goToStep(step) {
 function invalidateDownstream(through = "preview") {
   const cleared = clearCandidateSelection(state);
   Object.assign(state, cleared);
-  document.querySelector("#select-physical-record").disabled = true;
-  document.querySelector("#compare-selected").disabled = true;
+  document.querySelector("#select-album").disabled = true;
   if (through === "search") {
     state.candidates = [];
   }
@@ -275,10 +280,20 @@ function renderCandidates() {
   const container = document.querySelector("#candidate-results");
   container.replaceChildren();
   const empty = document.querySelector("#candidate-empty");
-  empty.hidden = state.candidates.length !== 0;
-
-  state.candidates.forEach((candidate) => {
+  const seenAlbums = new Set();
+  const albums = state.candidates.filter((candidate) => {
+    const masterId = normalizeDiscogsReleaseId(candidate.master_id);
     const releaseId = normalizeDiscogsReleaseId(candidate.discogs_release_id);
+    const key = masterId ? `master-${masterId}` : `release-${releaseId}`;
+    if (!releaseId || seenAlbums.has(key)) return false;
+    seenAlbums.add(key);
+    return true;
+  });
+  empty.hidden = albums.length !== 0;
+
+  albums.forEach((candidate) => {
+    const releaseId = normalizeDiscogsReleaseId(candidate.discogs_release_id);
+    const masterId = normalizeDiscogsReleaseId(candidate.master_id);
     const card = document.createElement("article");
     card.className = "candidate-card";
     card.dataset.releaseId = releaseId ?? "";
@@ -299,13 +314,8 @@ function renderCandidates() {
     metadata.className = "metadata";
     [
       ["Artist", candidate.artist_display],
-      ["Country", candidate.country],
-      ["Year", candidate.year],
-      ["Label", joinValues(candidate.labels)],
-      ["Catalog", joinValues(candidate.catalog_numbers)],
-      ["Format", joinValues(candidate.formats)],
-      ["Barcode", joinValues(candidate.barcode)],
-      ["Discogs Release ID", releaseId],
+      [masterId ? "Discogs Album Master" : "Representative Release",
+        masterId || releaseId],
     ].forEach(([label, value]) => {
       if (value !== null && value !== undefined && value !== "") {
         safeText(metadata, "span", `${label}: ${value}`);
@@ -320,29 +330,12 @@ function renderCandidates() {
     radioLabel.className = "candidate-select";
     const radio = document.createElement("input");
     radio.type = "radio";
-    radio.name = "candidate-release";
+    radio.name = "candidate-album";
     radio.value = String(releaseId);
     radio.checked = state.selectedReleaseId === releaseId;
     radio.addEventListener("change", () => selectCandidate(releaseId));
     radioLabel.append(radio, document.createTextNode(" Select"));
     actions.appendChild(radioLabel);
-
-    const compareButton = document.createElement("button");
-    compareButton.type = "button";
-    compareButton.className = "secondary-button";
-    const isCompared = state.comparisonIds.includes(releaseId);
-    compareButton.textContent = isCompared ? "Remove from compare" : "Add to compare";
-    compareButton.disabled = releaseId === null;
-    compareButton.addEventListener("click", () => toggleComparison(releaseId));
-    actions.appendChild(compareButton);
-
-    const detailsButton = document.createElement("button");
-    detailsButton.type = "button";
-    detailsButton.className = "secondary-button";
-    detailsButton.textContent = "View details";
-    detailsButton.disabled = releaseId === null;
-    detailsButton.addEventListener("click", () => viewReleaseDetails(releaseId));
-    actions.appendChild(detailsButton);
 
     content.appendChild(actions);
     card.appendChild(content);
@@ -353,7 +346,11 @@ function renderCandidates() {
 function selectCandidate(releaseId) {
   const nextState = selectPrimaryCandidate(state, releaseId);
   Object.assign(state, nextState);
-  document.querySelector("#select-physical-record").disabled =
+  state.selectedCandidate = state.candidates.find(
+    (candidate) =>
+      normalizeDiscogsReleaseId(candidate.discogs_release_id) === releaseId
+  ) || null;
+  document.querySelector("#select-album").disabled =
     !canSelectPhysicalRecord(state);
   document.querySelectorAll(".candidate-card").forEach((card) => {
     card.classList.toggle(
@@ -364,326 +361,151 @@ function selectCandidate(releaseId) {
   clearError();
 }
 
-function toggleComparison(releaseId) {
-  const normalizedId = normalizeDiscogsReleaseId(releaseId);
-  if (
-    normalizedId !== null &&
-    !state.comparisonIds.includes(normalizedId) &&
-    state.comparisonIds.length >= 5
-  ) {
-    showError("Compare up to five plausible releases at a time.", "comparison_limit");
+async function loadSelectedAlbum() {
+  if (!state.selectedCandidate) {
+    showError("Select an album before continuing.", "selection_required");
     return;
   }
-  state.comparisonIds = toggleComparisonCandidate(
-    state.comparisonIds,
-    normalizedId
+  const releaseId = normalizeDiscogsReleaseId(
+    state.selectedCandidate.discogs_release_id
   );
-  document.querySelector("#compare-selected").disabled = state.comparisonIds.length < 2;
-  renderCandidates();
-}
-
-async function fetchReleaseDetail(releaseId) {
-  setStatus("Retrieving release detail...", true);
+  const masterId = normalizeDiscogsReleaseId(state.selectedCandidate.master_id);
+  setStatus("Loading album details...", true);
   try {
-    const response = await apiRequest(`/api/cataloging/discogs/releases/${releaseId}`);
-    state.selectedReleaseId = releaseId;
+    const response = await apiRequest("/api/cataloging/discogs/album-selection", {
+      method: "POST",
+      body: JSON.stringify({ release_id: releaseId, master_id: masterId }),
+    });
     state.releaseDetail = response.detail;
+    state.selectedReleaseId = response.detail.discogs_release_id;
+    const artistNames = (response.detail.artists || [])
+      .map((artist) => artist.name)
+      .filter(Boolean)
+      .join(", ");
+    document.querySelector("#selected-album").textContent =
+      `${artistNames ? `${artistNames} - ` : ""}${response.detail.title || "Selected album"}`;
+    goToStep("copy");
     setStatus("");
-    return response.detail;
   } catch (error) {
     setStatus("");
     showError(error.message, error.code);
-    throw error;
-  }
-}
-
-async function viewReleaseDetails(releaseId) {
-  const normalizedId = normalizeDiscogsReleaseId(releaseId);
-  if (normalizedId !== null) {
-    Object.assign(state, selectPrimaryCandidate(state, normalizedId));
-  }
-  try {
-    const detail = await fetchReleaseDetail(normalizedId);
-    await fetchQuestions(normalizedId);
-    renderDetailAndQuestions(detail);
-    goToStep("compare");
-  } catch (_error) {
-    // The contextual error was already shown.
-  }
-}
-
-async function fetchQuestions(releaseId) {
-  const response = await apiRequest(
-    `/api/cataloging/discogs/releases/${releaseId}/questions`
-  );
-  state.questions = Array.isArray(response.questions) ? response.questions : [];
-}
-
-function renderDetailAndQuestions(detail) {
-  const container = document.querySelector("#comparison-results");
-  container.replaceChildren();
-  const card = document.createElement("article");
-  card.className = "comparison-card selected";
-  safeText(card, "h3", detail.title || "Selected release");
-
-  const metadata = document.createElement("div");
-  metadata.className = "metadata";
-  const artistNames = (detail.artists || []).map((artist) => artist.name).filter(Boolean);
-  const catalogNumbers = joinValues(detail.catalog_numbers);
-  const barcodeValues = (detail.identifiers || [])
-    .filter((item) => ["Barcode", "EAN", "UPC"].includes(item.type))
-    .map((item) => item.value)
-    .filter(Boolean);
-  const matrixValues = (detail.identifiers || [])
-    .filter((item) => item.type === "Matrix / Runout")
-    .map((item) => item.value)
-    .filter(Boolean);
-  [
-    ["Artist", artistNames.join(", ")],
-    ["Country", detail.country],
-    ["Year", detail.year],
-    ["Catalog", catalogNumbers],
-    ["Barcode", barcodeValues.join(", ")],
-    ["Matrix / Runout", matrixValues.join(", ")],
-  ].forEach(([label, value]) => {
-    if (value) safeText(metadata, "span", `${label}: ${value}`);
-  });
-  card.appendChild(metadata);
-
-  const tracklist = detail.tracklist?.discs || [];
-  if (tracklist.length) {
-    const trackHeading = document.createElement("h4");
-    trackHeading.textContent = "Track structure";
-    card.appendChild(trackHeading);
-    const list = document.createElement("ul");
-    list.className = "record-list";
-    tracklist.forEach((disc) => {
-      (disc.sides || []).forEach((side) => {
-        (side.tracks || []).forEach((track) => {
-          const item = document.createElement("li");
-          item.textContent = `${side.side_label}${track.position} - ${track.title}`;
-          list.appendChild(item);
-        });
-      });
-    });
-    card.appendChild(list);
-  }
-
-  const useButton = document.createElement("button");
-  useButton.type = "button";
-  useButton.className = "primary-button";
-  useButton.textContent = "Use this release";
-  useButton.addEventListener("click", () => {
-    state.selectedReleaseId = detail.discogs_release_id;
-    document.querySelector("#continue-comparison").disabled = false;
-  });
-  card.appendChild(useButton);
-  container.appendChild(card);
-
-  const questionList = document.querySelector("#question-list");
-  questionList.replaceChildren();
-  state.questions.forEach((question) => safeText(questionList, "li", question));
-  document.querySelector("#continue-comparison").disabled = false;
-}
-
-async function compareSelected() {
-  if (state.comparisonIds.length < 2) return;
-  setStatus("Comparing releases...", true);
-  try {
-    const response = await apiRequest("/api/cataloging/discogs/compare", {
-      method: "POST",
-      body: JSON.stringify({ release_ids: state.comparisonIds }),
-    });
-    renderComparison(response);
-    goToStep("compare");
-  } catch (error) {
-    showError(error.message, error.code);
-  } finally {
-    setStatus("");
-  }
-}
-
-function renderComparison(response) {
-  const container = document.querySelector("#comparison-results");
-  container.replaceChildren();
-  const fields = response.fields || {};
-  const releaseIds = [];
-  Object.values(fields).forEach((rows) => {
-    if (Array.isArray(rows)) {
-      rows.forEach((row) => {
-        if (row.discogs_release_id && !releaseIds.includes(row.discogs_release_id)) {
-          releaseIds.push(row.discogs_release_id);
-        }
-      });
-    }
-  });
-
-  releaseIds.forEach((releaseId) => {
-    const card = document.createElement("article");
-    card.className = "comparison-card";
-    card.dataset.releaseId = String(releaseId);
-    safeText(card, "h3", `Discogs ${releaseId}`);
-    const metadata = document.createElement("div");
-    metadata.className = "metadata";
-    Object.entries(fields).forEach(([fieldName, rows]) => {
-      const row = rows.find((item) => item.discogs_release_id === releaseId);
-      const value = row?.value;
-      if (value !== null && value !== undefined && value !== "" &&
-          !(Array.isArray(value) && value.length === 0)) {
-        safeText(metadata, "span", `${fieldName.replaceAll("_", " ")}: ${formatComparisonValue(value)}`);
-      }
-    });
-    card.appendChild(metadata);
-
-    const radioLabel = document.createElement("label");
-    radioLabel.className = "confirmation-control";
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "comparison-release";
-    radio.value = String(releaseId);
-    radio.addEventListener("change", () => {
-      state.selectedReleaseId = releaseId;
-      document.querySelector("#continue-comparison").disabled = false;
-      document.querySelectorAll(".comparison-card").forEach((item) => {
-        item.classList.toggle("selected", item.dataset.releaseId === String(releaseId));
-      });
-    });
-    radioLabel.append(radio, document.createTextNode("Use this release"));
-    card.appendChild(radioLabel);
-    container.appendChild(card);
-  });
-  document.querySelector("#question-list").replaceChildren();
-  document.querySelector("#continue-comparison").disabled = true;
-  if (!releaseIds.length) {
-    safeText(container, "p", "No meaningful comparison fields were returned.");
-  }
-}
-
-function formatComparisonValue(value) {
-  if (Array.isArray(value)) {
-    return value.map((item) => {
-      if (typeof item === "object" && item !== null) return JSON.stringify(item);
-      return String(item);
-    }).join(", ");
-  }
-  if (typeof value === "object" && value !== null) return JSON.stringify(value);
-  return String(value);
-}
-
-async function continueToPreview() {
-  if (!state.selectedReleaseId) {
-    showError("Select one Discogs release before previewing.", "selection_required");
-    return;
-  }
-  setStatus("Creating import preview...", true);
-  try {
-    const response = await apiRequest("/api/cataloging/discogs/preview", {
-      method: "POST",
-      body: JSON.stringify({ release_id: state.selectedReleaseId }),
-    });
-    state.preview = response;
-    renderPreview(response);
-    goToStep("preview");
-  } catch (error) {
-    showError(error.message, error.code);
-  } finally {
-    setStatus("");
-  }
-}
-
-function previewFieldList(container, title, items) {
-  const section = document.createElement("section");
-  section.className = "preview-section";
-  safeText(section, "h3", title);
-  if (!Array.isArray(items) || items.length === 0) {
-    safeText(section, "p", "None supplied.");
-  } else {
-    const list = document.createElement("ul");
-    list.className = "preview-list";
-    items.forEach((item) => safeText(list, "li", item));
-    section.appendChild(list);
-  }
-  container.appendChild(section);
-}
-
-function renderPreview(preview) {
-  const container = document.querySelector("#preview-content");
-  container.replaceChildren();
-  const canonical = preview.canonical_preview || {};
-  const source = preview.source || {};
-
-  const albumSection = document.createElement("section");
-  albumSection.className = "preview-section";
-  safeText(albumSection, "h3", "Proposed catalog data");
-  const metadata = document.createElement("div");
-  metadata.className = "metadata";
-  safeText(metadata, "span", `Album: ${canonical.album?.title || "Unknown"}`);
-  safeText(metadata, "span", `Release: ${canonical.release?.release_description || "Not described"}`);
-  safeText(metadata, "span", `Discogs Release ID: ${source.discogs_release_id || "Unknown"}`);
-  safeText(metadata, "span", `Discogs Master ID: ${source.discogs_master_id || "Not supplied"}`);
-  albumSection.appendChild(metadata);
-  container.appendChild(albumSection);
-
-  const artists = (canonical.artists || []).map((artist) => artist.canonical_name).filter(Boolean);
-  previewFieldList(container, "Artists and credits", artists);
-
-  const discs = (canonical.discs || []).map((disc) => {
-    const sides = (disc.sides || []).map((side) => {
-      const tracks = (side.tracks || []).map((track) => track.title).filter(Boolean);
-      return `Side ${side.side_label}: ${tracks.join("; ") || "No tracks"}`;
-    });
-    return `Disc ${disc.disc_number}: ${sides.join(" | ")}`;
-  });
-  previewFieldList(container, "Disc / Side / Track structure", discs);
-
-  const identifiers = (canonical.identifiers || []).map((item) =>
-    `${item.identifier_type}: ${item.value} (${item.scope})`
-  );
-  previewFieldList(container, "Identifiers", identifiers);
-
-  const images = (canonical.images || []).map((image) =>
-    `${image.external_url}${image.is_primary ? " (primary)" : ""}`
-  );
-  previewFieldList(container, "Provider images", images);
-
-  previewFieldList(container, "Unknown Copy fields", preview.unknown_copy_fields || []);
-
-  const warnings = [
-    ...(preview.warnings || []),
-    ...(preview.mapping_limitations || []),
-  ];
-  if (warnings.length) {
-    const warningSection = document.createElement("section");
-    warningSection.className = "preview-section";
-    safeText(warningSection, "h3", "Warnings and mapping limitations");
-    const list = document.createElement("ul");
-    list.className = "warning-list";
-    warnings.forEach((warning) => safeText(list, "li", warning));
-    warningSection.appendChild(list);
-    container.appendChild(warningSection);
-  }
-
-  const blocked = (preview.warnings || []).some((warning) =>
-    warning.toLowerCase().includes("unsupported position")
-  );
-  document.querySelector("#continue-preview").disabled = blocked;
-  if (blocked) {
-    showError("An unsupported track position blocks import until the backend supports it.", "unsupported_mapping");
   }
 }
 
 async function loadLocations() {
   try {
     const locations = await apiRequest("/api/locations");
+    state.locations = locations;
     const select = document.querySelector("#location");
     locations.forEach((location) => {
       const option = document.createElement("option");
       option.value = location.location_id;
       option.textContent = location.name;
       select.appendChild(option);
+
+      const filterOption = document.createElement("option");
+      filterOption.value = location.location_id;
+      filterOption.textContent = location.name;
+      document.querySelector("#collection-location-filter").appendChild(filterOption);
     });
   } catch (error) {
     showError(error.message, error.code);
+  }
+}
+
+function renderCollection() {
+  const query = document.querySelector("#collection-search").value.trim().toLocaleLowerCase();
+  const locationId = document.querySelector("#collection-location-filter").value;
+  const pressingStatus = document.querySelector("#collection-pressing-filter").value;
+  const results = document.querySelector("#collection-results");
+  results.replaceChildren();
+
+  const matches = state.collection.filter((item) => {
+    const searchable = [
+      item.album_title,
+      item.artist_names,
+      item.vinyl_id,
+      item.release_year,
+      item.location_name,
+    ].filter(Boolean).join(" ").toLocaleLowerCase();
+    return (!query || searchable.includes(query))
+      && (!locationId || item.location_id === locationId)
+      && (!pressingStatus || item.pressing_status === pressingStatus);
+  });
+
+  const count = document.querySelector("#collection-count");
+  count.textContent = `${matches.length} of ${state.collection.length} ${state.collection.length === 1 ? "copy" : "copies"}`;
+  const empty = document.querySelector("#collection-empty");
+  empty.hidden = matches.length > 0;
+  if (!matches.length) {
+    const isEmpty = state.collection.length === 0;
+    document.querySelector("#collection-empty-title").textContent =
+      isEmpty ? "Your collection is empty" : "No matching records";
+    document.querySelector("#collection-empty-message").textContent =
+      isEmpty
+        ? "Add a record to start building your catalog."
+        : "Try another search or clear the filters.";
+    document.querySelector("#collection-add-first").hidden = !isEmpty;
+    document.querySelector("#collection-clear-empty").hidden = isEmpty;
+    return;
+  }
+
+  matches.forEach((item) => {
+    const card = document.createElement("article");
+    card.className = "collection-card";
+    const imageUrl = safeExternalUrl(item.cover_art_url);
+    if (imageUrl) {
+      const image = document.createElement("img");
+      image.className = "collection-cover";
+      image.src = imageUrl;
+      image.alt = `Cover art for ${item.album_title}`;
+      image.loading = "lazy";
+      image.addEventListener("error", () => image.remove());
+      card.appendChild(image);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "collection-cover cover-placeholder";
+      safeText(placeholder, "span", "No cover art");
+      card.appendChild(placeholder);
+    }
+
+    const details = document.createElement("div");
+    details.className = "collection-card-details";
+    safeText(details, "h3", item.album_title);
+    safeText(details, "p", item.artist_names || "Artist unknown", "collection-artist");
+    safeText(details, "p", item.release_year ? `Release year: ${item.release_year}` : "Release year not listed", "metadata");
+    safeText(details, "p", `VINYL ID: ${item.vinyl_id}`, "metadata");
+    safeText(details, "p", `Location: ${item.location_name || "Not set"}`, "metadata");
+    safeText(details, "p", `Pressing: ${item.pressing_status}`, "metadata");
+
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const viewButton = safeText(actions, "button", "Details", "primary-button");
+    viewButton.type = "button";
+    viewButton.addEventListener("click", () => openCatalogRecord(item.vinyl_id));
+    const refineButton = safeText(actions, "button", "Refine pressing", "secondary-button");
+    refineButton.type = "button";
+    refineButton.addEventListener("click", () => openCatalogRecord(item.vinyl_id, true));
+    const deleteButton = safeText(actions, "button", "Delete", "danger-button");
+    deleteButton.type = "button";
+    deleteButton.addEventListener("click", () => deleteCatalogCopy(item));
+    details.appendChild(actions);
+    card.appendChild(details);
+    results.appendChild(card);
+  });
+}
+
+async function showCollection() {
+  clearError();
+  setStatus("Loading your collection...", true);
+  try {
+    state.collection = await apiRequest("/api/collection");
+    renderCollection();
+    goToStep("collection");
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
   }
 }
 
@@ -741,43 +563,13 @@ function validateCopyValues(values) {
   return true;
 }
 
-function renderConfirmation() {
-  const container = document.querySelector("#confirmation-summary");
-  container.replaceChildren();
-  const detail = state.releaseDetail;
-  const preview = state.preview;
-  const values = state.copyValues;
-  const locationSelect = document.querySelector("#location");
-  const locationName = locationSelect.options[locationSelect.selectedIndex]?.textContent || "No location";
-  const artists = (detail?.artists || preview?.canonical_preview?.artists || [])
-    .map((artist) => artist.name || artist.canonical_name)
-    .filter(Boolean)
-    .join(", ");
-  const title = detail?.title || preview?.canonical_preview?.album?.title || "Unknown title";
-  const card = document.createElement("div");
-  card.className = "confirmation-card";
-  [
-    ["Artist", artists || "Not supplied"],
-    ["Album", title],
-    ["Discogs Release ID", state.selectedReleaseId],
-    ["Location", locationName === "No location selected" ? "No location" : locationName],
-    ["Sealed", values.sealed ? "Yes" : "No"],
-    ["Playable status", values.playable_status],
-    ["Media grade", values.media_grade || "Ungraded"],
-    ["Sleeve grade", values.sleeve_grade || "Ungraded"],
-  ].forEach(([label, value]) => safeText(card, "p", `${label}: ${value}`));
-  if (values.loaned_to) safeText(card, "p", `Loan recipient: ${values.loaned_to}`);
-  container.appendChild(card);
-}
-
 async function importSelectedRelease() {
-  if (!document.querySelector("#confirm-import").checked) return;
   if (state.loading) return;
   state.loading = true;
-  const button = document.querySelector("#import-button");
+  const button = document.querySelector("#copy-form button[type='submit']");
   button.disabled = true;
-  button.textContent = "Importing...";
-  setStatus("Importing permanent catalog records...", true);
+  button.textContent = "Saving...";
+  setStatus("Saving album and Copy...", true);
   clearError();
 
   try {
@@ -796,8 +588,8 @@ async function importSelectedRelease() {
     showError(error.message, error.code);
   } finally {
     state.loading = false;
-    button.textContent = "Import record";
-    button.disabled = !document.querySelector("#confirm-import").checked;
+    button.textContent = "Save Copy";
+    button.disabled = false;
     setStatus("");
   }
 }
@@ -811,6 +603,7 @@ function renderComplete(record) {
   safeText(card, "p", "Assigned VINYL ID", "eyebrow");
   safeText(card, "p", vinylId || "Unknown", "vinyl-id");
   safeText(card, "h3", record.album?.title || "Unknown album");
+  safeText(card, "p", `Pressing: ${record.copy?.pressing_status || "unresolved"}`);
   const artistNames = (record.album?.artists || [])
     .map((credit) => credit.credited_name || credit.artist?.canonical_name)
     .filter(Boolean)
@@ -837,19 +630,29 @@ function renderComplete(record) {
   statusRegion.setAttribute("aria-live", "assertive");
 }
 
-async function viewCompleteRecord() {
+async function viewCompleteRecord(startPressing = false) {
   const vinylId = state.importResult?.copy?.vinyl_id;
   if (!vinylId) {
     showError("The VINYL ID is unavailable.", "record_unavailable");
     return;
   }
+  await openCatalogRecord(vinylId, startPressing);
+}
+
+async function openCatalogRecord(vinylId, startPressing = false) {
+  clearError();
   setStatus("Loading complete catalog record...", true);
   try {
     const record = await apiRequest(
       `/api/records/${encodeURIComponent(vinylId)}`
     );
+    state.currentRecord = record;
     renderRecord(record);
     goToStep("record");
+    if (startPressing) {
+      const section = document.querySelector(".pressing-identification");
+      if (section) await openPressingRefinement(record.copy.copy_id, section);
+    }
   } catch (error) {
     showError(error.message, error.code);
   } finally {
@@ -858,6 +661,7 @@ async function viewCompleteRecord() {
 }
 
 function renderRecord(record) {
+  state.currentRecord = record;
   const container = document.querySelector("#record-content");
   container.replaceChildren();
   document.querySelector("#record-title").textContent =
@@ -876,12 +680,74 @@ function renderRecord(record) {
   if (record.location?.name) safeText(identity, "p", `Location: ${record.location.name}`);
   container.appendChild(identity);
 
+  const locationSection = document.createElement("section");
+  locationSection.className = "record-section";
+  safeText(locationSection, "h3", "Change location");
+  const locationForm = document.createElement("form");
+  locationForm.className = "location-editor";
+  const locationSelectId = `record-location-${record.copy.copy_id}`;
+  const locationLabel = safeText(locationForm, "label", "Location");
+  locationLabel.htmlFor = locationSelectId;
+  const locationSelect = document.createElement("select");
+  locationSelect.id = locationSelectId;
+  const noLocation = document.createElement("option");
+  noLocation.value = "";
+  noLocation.textContent = "No location";
+  locationSelect.appendChild(noLocation);
+  state.locations.forEach((location) => {
+    const option = document.createElement("option");
+    option.value = location.location_id;
+    option.textContent = location.name;
+    option.dataset.locationType = location.location_type;
+    option.selected = location.location_id === record.copy.location_id;
+    locationSelect.appendChild(option);
+  });
+  locationForm.appendChild(locationSelect);
+
+  const loanFields = document.createElement("div");
+  loanFields.className = "record-loan-fields";
+  const borrowerId = `record-loaned-to-${record.copy.copy_id}`;
+  const borrowerLabel = safeText(loanFields, "label", "Loaned to");
+  borrowerLabel.htmlFor = borrowerId;
+  const borrowerInput = document.createElement("input");
+  borrowerInput.id = borrowerId;
+  borrowerInput.type = "text";
+  borrowerInput.value = record.copy.loaned_to || "";
+  borrowerInput.autocomplete = "name";
+  loanFields.appendChild(borrowerInput);
+  loanFields.hidden =
+    locationSelect.selectedOptions[0]?.dataset.locationType !== "on_loan";
+  locationSelect.addEventListener("change", () => {
+    loanFields.hidden =
+      locationSelect.selectedOptions[0]?.dataset.locationType !== "on_loan";
+  });
+  locationForm.appendChild(loanFields);
+
+  const saveLocationButton = safeText(
+    locationForm,
+    "button",
+    "Save location",
+    "secondary-button",
+  );
+  saveLocationButton.type = "submit";
+  locationForm.addEventListener("submit", (event) => {
+    saveRecordLocation(
+      event,
+      record,
+      locationSelect,
+      borrowerInput,
+    );
+  });
+  locationSection.appendChild(locationForm);
+  container.appendChild(locationSection);
+
   const copySection = document.createElement("section");
   copySection.className = "record-section";
   safeText(copySection, "h3", "Copy");
   const copyMetadata = document.createElement("div");
   copyMetadata.className = "metadata";
   [
+    ["Pressing status", record.copy?.pressing_status],
     ["Media grade", record.copy?.media_grade],
     ["Sleeve grade", record.copy?.sleeve_grade],
     ["Sealed", record.copy?.sealed ? "Yes" : "No"],
@@ -893,6 +759,30 @@ function renderRecord(record) {
   });
   copySection.appendChild(copyMetadata);
   container.appendChild(copySection);
+
+  const pressingSection = document.createElement("section");
+  pressingSection.className = "record-section";
+  pressingSection.classList.add("pressing-identification");
+  safeText(pressingSection, "h3", "Pressing identification");
+  safeText(
+    pressingSection,
+    "p",
+    `Current status: ${record.copy?.pressing_status || "unresolved"}. Refine this Copy after adding it.`,
+  );
+  const refineButton = safeText(
+    pressingSection,
+    "button",
+    record.copy?.pressing_status === "unresolved" ? "Refine pressing" : "Change pressing",
+    "secondary-button",
+  );
+  refineButton.type = "button";
+  refineButton.addEventListener("click", () => {
+    openPressingRefinement(record.copy.copy_id, pressingSection);
+  });
+  const refinementPanel = document.createElement("div");
+  refinementPanel.className = "pressing-refinement";
+  pressingSection.appendChild(refinementPanel);
+  container.appendChild(pressingSection);
 
   const hierarchy = document.createElement("section");
   hierarchy.className = "record-section";
@@ -928,6 +818,24 @@ function renderRecord(record) {
     container.appendChild(identifierSection);
   }
 
+  const deleteSection = document.createElement("section");
+  deleteSection.className = "record-section delete-copy-section";
+  safeText(deleteSection, "h3", "Remove this copy");
+  safeText(
+    deleteSection,
+    "p",
+    "This deletes the copy from your collection. The action cannot be undone.",
+  );
+  const deleteButton = safeText(
+    deleteSection,
+    "button",
+    "Delete copy",
+    "danger-button",
+  );
+  deleteButton.type = "button";
+  deleteButton.addEventListener("click", () => deleteCatalogCopy(record.copy));
+  container.appendChild(deleteSection);
+
   const primaryImage = (record.album?.images || []).find((image) => image.is_primary);
   const imageUrl = safeExternalUrl(primaryImage?.external_url);
   if (imageUrl) {
@@ -940,6 +848,306 @@ function renderRecord(record) {
     image.addEventListener("error", () => image.remove());
     imageSection.appendChild(image);
     container.appendChild(imageSection);
+  }
+}
+
+async function saveRecordLocation(event, record, locationSelect, borrowerInput) {
+  event.preventDefault();
+  clearError();
+  const selectedLocation = state.locations.find(
+    (location) => location.location_id === locationSelect.value,
+  );
+  const body = { location_id: locationSelect.value || null };
+  if (selectedLocation?.location_type === "on_loan") {
+    body.loaned_to = borrowerInput.value.trim();
+    if (!body.loaned_to) {
+      showError("Enter who borrowed this Copy.", "loaned_to_required");
+      borrowerInput.focus();
+      return;
+    }
+  }
+
+  setStatus("Saving location...", true);
+  try {
+    await apiRequest(`/api/copies/${encodeURIComponent(record.copy.copy_id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    const updated = await apiRequest(
+      `/api/records/${encodeURIComponent(record.copy.vinyl_id)}`,
+    );
+    state.currentRecord = updated;
+    renderRecord(updated);
+    state.collection = await apiRequest("/api/collection");
+    setStatus(`Saved location for ${record.copy.vinyl_id}.`);
+  } catch (error) {
+    showError(error.message, error.code);
+    setStatus("");
+  }
+}
+
+async function deleteCatalogCopy(copy) {
+  if (!window.confirm(`Delete ${copy.vinyl_id} from your collection? This cannot be undone.`)) {
+    return;
+  }
+  clearError();
+  setStatus("Deleting Copy...", true);
+  try {
+    await apiRequest(`/api/copies/${encodeURIComponent(copy.copy_id)}`, {
+      method: "DELETE",
+    });
+    state.currentRecord = null;
+    await showCollection();
+    setStatus(`${copy.vinyl_id} was removed from your collection.`);
+  } catch (error) {
+    showError(error.message, error.code);
+    setStatus("");
+  }
+}
+
+async function openPressingRefinement(copyId, section) {
+  const panel = section.querySelector(".pressing-refinement");
+  clearError();
+  setStatus("Loading pressing candidates...", true);
+  try {
+    let refinement = await apiRequest(
+      `/api/copies/${encodeURIComponent(copyId)}/pressing/refine/state`
+    );
+    if (!refinement.active) {
+      refinement = await apiRequest(
+        `/api/copies/${encodeURIComponent(copyId)}/pressing/refine`,
+        { method: "POST" },
+      );
+    }
+    renderPressingRefinement(panel, copyId, refinement);
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
+  }
+}
+
+function renderPressingRefinement(panel, copyId, refinement) {
+  panel.replaceChildren();
+  const closeButton = safeText(
+    panel,
+    "button",
+    "Close refinement",
+    "secondary-button",
+  );
+  closeButton.type = "button";
+  closeButton.addEventListener("click", () => panel.replaceChildren());
+  safeText(
+    panel,
+    "p",
+    "Answer from your copy. Missing Discogs details stay in the candidate set; at most two questions are asked.",
+  );
+  if (refinement.active) {
+    const restartButton = safeText(
+      panel,
+      "button",
+      "Start a new comparison",
+      "secondary-button",
+    );
+    restartButton.type = "button";
+    restartButton.addEventListener("click", () => {
+      startNewPressingRefinement(copyId, panel);
+    });
+  }
+  const outcome = refinement.outcome || { status: "unresolved", candidate_ids: [] };
+  safeText(
+    panel,
+    "p",
+    `${outcome.candidate_ids.length} candidate release(s) remain. Outcome: ${outcome.status}.`,
+    "metadata",
+  );
+
+  if (refinement.active && refinement.question) {
+    const questionPanel = document.createElement("div");
+    questionPanel.className = "question-panel";
+    safeText(questionPanel, "h4", refinement.question.label);
+    const answerSelect = document.createElement("select");
+    answerSelect.setAttribute("aria-label", "Pressing answer");
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Choose an answer";
+    answerSelect.appendChild(placeholder);
+    refinement.question.choices.forEach((choice) => {
+      const option = document.createElement("option");
+      option.value = String(choice.value);
+      option.textContent = `${choice.value} (${choice.count} release${choice.count === 1 ? "" : "s"})`;
+      answerSelect.appendChild(option);
+    });
+    questionPanel.appendChild(answerSelect);
+
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const answerButton = safeText(actions, "button", "Answer", "primary-button");
+    answerButton.type = "button";
+    answerButton.addEventListener("click", () => {
+      if (!answerSelect.value) {
+        showError("Choose an answer or select Not sure.", "pressing_answer_required");
+        return;
+      }
+      submitPressingAnswer(
+        copyId,
+        panel,
+        refinement.question.attribute,
+        answerSelect.value,
+      );
+    });
+    const notSureButton = safeText(actions, "button", "Not sure", "secondary-button");
+    notSureButton.type = "button";
+    notSureButton.addEventListener("click", () => {
+      submitPressingAnswer(
+        copyId,
+        panel,
+        refinement.question.attribute,
+        "not_sure",
+      );
+    });
+    const stopButton = safeText(actions, "button", "Stop here", "secondary-button");
+    stopButton.type = "button";
+    stopButton.addEventListener("click", () => stopPressingRefinement(copyId, panel));
+    questionPanel.appendChild(actions);
+    panel.appendChild(questionPanel);
+  }
+
+  if (!refinement.active && refinement.selected_discogs_release_id) {
+    safeText(
+      panel,
+      "p",
+      `This Copy is linked to Discogs release ${refinement.selected_discogs_release_id}.`,
+    );
+  }
+
+  const shouldShowCandidates =
+    refinement.active &&
+    (!refinement.question || refinement.stopped || refinement.candidates.length <= 6);
+  if (shouldShowCandidates) {
+    const list = document.createElement("div");
+    list.className = "pressing-candidates";
+    refinement.candidates.forEach((candidate) => {
+      const card = document.createElement("article");
+      card.className = "record-section";
+      safeText(card, "h4", candidate.title || "Untitled release");
+      const attributes = candidate.attributes || {};
+      const details = [
+        `Discogs release: ${candidate.discogs_release_id}`,
+        [candidate.country, candidate.year].filter(Boolean).join(", "),
+        [candidate.label, candidate.catalog_number].filter(Boolean).join(" · "),
+        candidate.format,
+        attributes.disc_count ? `${attributes.disc_count} vinyl disc(s)` : null,
+        attributes.color ? `Color: ${attributes.color}` : null,
+      ].filter(Boolean);
+      details.forEach((detail) => safeText(card, "p", detail, "metadata"));
+
+      const actions = document.createElement("div");
+      actions.className = "card-actions";
+      ["probable", "exact"].forEach((pressingStatus) => {
+        const label = pressingStatus === "exact" ? "Use as exact pressing" : "Use as probable";
+        const button = safeText(
+          actions,
+          "button",
+          label,
+          pressingStatus === "exact" ? "primary-button" : "secondary-button",
+        );
+        button.type = "button";
+        button.addEventListener("click", () => {
+          selectCopyPressing(copyId, panel, candidate.discogs_release_id, pressingStatus);
+        });
+      });
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+    panel.appendChild(list);
+  } else if (refinement.active && refinement.candidates.length > 6) {
+    safeText(
+      panel,
+      "p",
+      "Use the questions to narrow the list. You can stop at any time to review the remaining releases.",
+      "metadata",
+    );
+  }
+}
+
+async function startNewPressingRefinement(copyId, panel) {
+  clearError();
+  setStatus("Starting a new pressing comparison...", true);
+  try {
+    const refinement = await apiRequest(
+      `/api/copies/${encodeURIComponent(copyId)}/pressing/refine`,
+      { method: "POST" },
+    );
+    renderPressingRefinement(panel, copyId, refinement);
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
+  }
+}
+
+async function submitPressingAnswer(copyId, panel, attribute, value) {
+  clearError();
+  setStatus("Applying pressing evidence...", true);
+  try {
+    const refinement = await apiRequest(
+      `/api/copies/${encodeURIComponent(copyId)}/pressing/refine/answer`,
+      {
+        method: "POST",
+        body: JSON.stringify({ attribute, value }),
+      },
+    );
+    renderPressingRefinement(panel, copyId, refinement);
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
+  }
+}
+
+async function stopPressingRefinement(copyId, panel) {
+  clearError();
+  setStatus("Keeping the current candidates...", true);
+  try {
+    const refinement = await apiRequest(
+      `/api/copies/${encodeURIComponent(copyId)}/pressing/refine/stop`,
+      { method: "POST" },
+    );
+    renderPressingRefinement(panel, copyId, refinement);
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
+  }
+}
+
+async function selectCopyPressing(copyId, panel, releaseId, pressingStatus) {
+  clearError();
+  const confirmation = pressingStatus === "exact"
+    ? "Confirm that your physical copy matches this exact Discogs release?"
+    : "Save this as the most likely pressing? You can refine it later.";
+  if (!window.confirm(confirmation)) return;
+  setStatus("Updating this Copy to the selected pressing...", true);
+  let succeeded = false;
+  try {
+    const record = await apiRequest(
+      `/api/copies/${encodeURIComponent(copyId)}/pressing/refine/select`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          discogs_release_id: releaseId,
+          pressing_status: pressingStatus,
+        }),
+      },
+    );
+    renderRecord(record);
+    succeeded = true;
+    setStatus(`Updated ${record.copy?.vinyl_id || "Copy"} to Discogs release ${releaseId}.`);
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    if (!succeeded) setStatus("");
   }
 }
 
@@ -959,18 +1167,19 @@ function resetWorkflow() {
     candidates: [],
     comparisonIds: [],
     selectedReleaseId: null,
+    selectedCandidate: null,
     releaseDetail: null,
     questions: [],
     preview: null,
     copyValues: null,
     importResult: null,
+    currentRecord: null,
     loading: false,
   });
   document.querySelectorAll("form").forEach((form) => form.reset());
-  document.querySelector("#confirm-import").checked = false;
-  document.querySelector("#import-button").disabled = true;
   document.querySelector("#candidate-results").replaceChildren();
   document.querySelector("#submitted-query").textContent = "";
+  document.querySelector("#selected-album").textContent = "";
   switchSearchMethod("barcode");
   updateLoanFields();
   goToStep("find");
@@ -1004,54 +1213,67 @@ document.querySelector("#release-id-form").addEventListener("submit", async (eve
     return;
   }
   invalidateDownstream("search");
-  try {
-    await viewReleaseDetails(releaseId);
-  } catch (_error) {
-    // The contextual error was already shown.
+  state.candidates = [{ discogs_release_id: releaseId, master_id: null }];
+  state.selectedReleaseId = releaseId;
+  state.selectedCandidate = state.candidates[0];
+  await loadSelectedAlbum();
+});
+document.querySelector("#record-lookup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const vinylId = document.querySelector("#record-lookup-id").value.trim().toUpperCase();
+  const error = document.querySelector("#record-lookup-error");
+  error.textContent = "";
+  if (!/^VINYL-\d{4,}$/.test(vinylId)) {
+    error.textContent = "Enter a VINYL ID such as VINYL-0001.";
+    return;
   }
+  await openCatalogRecord(vinylId);
 });
 
 document.querySelectorAll("[data-go-step]").forEach((button) => {
   button.addEventListener("click", () => goToStep(button.dataset.goStep));
 });
 
-document.querySelector("#compare-selected").addEventListener("click", compareSelected);
-document.querySelector("#select-physical-record").addEventListener("click", async () => {
-  if (!canSelectPhysicalRecord(state)) return;
-  const releaseId = normalizeDiscogsReleaseId(state.selectedReleaseId);
-  try {
-    await fetchReleaseDetail(releaseId);
-    await fetchQuestions(releaseId);
-    renderDetailAndQuestions(state.releaseDetail);
-    goToStep("compare");
-  } catch (_error) {
-    // The contextual error was already shown.
-  }
+document.querySelector("#nav-collection").addEventListener("click", showCollection);
+document.querySelector("#nav-add-record").addEventListener("click", resetWorkflow);
+document.querySelector("#collection-add-first").addEventListener("click", resetWorkflow);
+document.querySelector("#collection-filter-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  renderCollection();
 });
-document.querySelector("#continue-comparison").addEventListener("click", continueToPreview);
-document.querySelector("#continue-preview").addEventListener("click", () => goToStep("copy"));
+document.querySelector("#collection-filter-form").addEventListener("reset", () => {
+  window.setTimeout(renderCollection, 0);
+});
+document.querySelector("#collection-clear-empty").addEventListener("click", () => {
+  document.querySelector("#collection-filter-form").reset();
+});
+document.querySelector("#collection-location-filter").addEventListener("change", renderCollection);
+document.querySelector("#collection-pressing-filter").addEventListener("change", renderCollection);
+
+document.querySelector("#select-album").addEventListener("click", async () => {
+  if (!canSelectPhysicalRecord(state)) return;
+  await loadSelectedAlbum();
+});
 
 document.querySelector("#location").addEventListener("change", updateLoanFields);
-document.querySelector("#copy-form").addEventListener("submit", (event) => {
+document.querySelector("#copy-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   clearError();
   const values = collectCopyValues();
   if (!validateCopyValues(values)) return;
   state.copyValues = values;
-  renderConfirmation();
-  document.querySelector("#confirm-import").checked = false;
-  document.querySelector("#import-button").disabled = true;
-  goToStep("confirm");
+  await importSelectedRelease();
 });
 
-document.querySelector("#confirm-import").addEventListener("change", (event) => {
-  document.querySelector("#import-button").disabled =
-    !event.target.checked || state.loading;
-  document.querySelector("#confirm-import-error").textContent = "";
-});
-document.querySelector("#import-button").addEventListener("click", importSelectedRelease);
-document.querySelector("#view-record").addEventListener("click", viewCompleteRecord);
+document.querySelector("#view-record").addEventListener("click", () => viewCompleteRecord());
+document.querySelector("#refine-pressing-after-save").addEventListener(
+  "click",
+  () => viewCompleteRecord(true),
+);
+document.querySelector("#return-to-collection").addEventListener("click", showCollection);
+document.querySelector("#record-back-to-collection").addEventListener("click", showCollection);
 document.querySelector("#catalog-another").addEventListener("click", resetWorkflow);
 document.querySelector("#record-catalog-another").addEventListener("click", resetWorkflow);
 
 loadLocations();
+showCollection();

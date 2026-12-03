@@ -109,6 +109,95 @@ class DatabaseTests(unittest.TestCase):
         )
         return track_id
 
+    def test_schema_upgrade_preserves_existing_copies_as_unresolved(self):
+        legacy_path = Path(self.temporary_directory.name) / "legacy.db"
+        legacy = sqlite3.connect(legacy_path)
+        migration_path = (
+            Path(__file__).parent.parent
+            / "src"
+            / "vinyl_catalog"
+            / "migrations"
+            / "001_initial.sql"
+        )
+        legacy.executescript(migration_path.read_text(encoding="utf-8"))
+        album_id = str(uuid4())
+        release_id = str(uuid4())
+        copy_id = str(uuid4())
+        now = "2026-12-02T00:00:00Z"
+        legacy.execute(
+            """
+            INSERT INTO catalog (
+                catalog_id, catalog_name, schema_version, created_at, updated_at
+            ) VALUES (?, 'Vinyl Catalog', 1, ?, ?)
+            """,
+            (str(uuid4()), now, now),
+        )
+        legacy.execute(
+            "INSERT INTO vinyl_id_sequence (sequence_key, last_allocated) VALUES ('copy_vinyl', 1)"
+        )
+        legacy.execute(
+            "INSERT INTO album (album_id, title) VALUES (?, 'Legacy Album')",
+            (album_id,),
+        )
+        legacy.execute(
+            "INSERT INTO release (release_id, album_id) VALUES (?, ?)",
+            (release_id, album_id),
+        )
+        disc_id = str(uuid4())
+        side_id = str(uuid4())
+        track_id = str(uuid4())
+        legacy.execute(
+            "INSERT INTO disc (disc_id, release_id, disc_number) VALUES (?, ?, 1)",
+            (disc_id, release_id),
+        )
+        legacy.execute(
+            """
+            INSERT INTO side (side_id, disc_id, side_label, position)
+            VALUES (?, ?, 'A', 1)
+            """,
+            (side_id, disc_id),
+        )
+        legacy.execute(
+            """
+            INSERT INTO track (
+                track_id, side_id, position, title, catalog_duration_ms
+            ) VALUES (?, ?, 1, 'Legacy Track', 181000)
+            """,
+            (track_id, side_id),
+        )
+        legacy.execute(
+            """
+            INSERT INTO copy (
+                copy_id, vinyl_id, release_id, sealed, playable_status
+            ) VALUES (?, 'VINYL-0001', ?, 0, 'unknown')
+            """,
+            (copy_id, release_id),
+        )
+        legacy.execute("PRAGMA user_version = 1")
+        legacy.commit()
+        legacy.close()
+
+        upgraded = open_database(legacy_path)
+        try:
+            copy = upgraded.execute(
+                "SELECT pressing_status, discogs_release_id FROM copy WHERE copy_id = ?",
+                (copy_id,),
+            ).fetchone()
+            self.assertEqual(copy["pressing_status"], "unresolved")
+            self.assertIsNone(copy["discogs_release_id"])
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 3)
+            track = upgraded.execute(
+                """
+                SELECT catalog_duration_ms, catalog_duration_source
+                FROM track WHERE track_id = ?
+                """,
+                (track_id,),
+            ).fetchone()
+            self.assertEqual(track["catalog_duration_ms"], 181000)
+            self.assertIsNone(track["catalog_duration_source"])
+        finally:
+            upgraded.close()
+
     def _insert_copy(
         self,
         release_id,
@@ -168,7 +257,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(indexes, EXPECTED_EXPLICIT_INDEXES)
 
         self.assertEqual(
-            self.connection.execute("PRAGMA user_version").fetchone()[0], 1
+            self.connection.execute("PRAGMA user_version").fetchone()[0], 3
         )
         catalogs = self.connection.execute(
             "SELECT catalog_id, catalog_name, schema_version, created_at, updated_at "
@@ -176,7 +265,7 @@ class DatabaseTests(unittest.TestCase):
         ).fetchall()
         self.assertEqual(len(catalogs), 1)
         self.assertEqual(catalogs[0]["catalog_name"], "Vinyl Catalog")
-        self.assertEqual(catalogs[0]["schema_version"], 1)
+        self.assertEqual(catalogs[0]["schema_version"], 3)
         self.assertRegex(catalogs[0]["catalog_id"], r"^[0-9a-f-]{36}$")
         self.assertTrue(catalogs[0]["created_at"].endswith("Z"))
         self.assertTrue(catalogs[0]["updated_at"].endswith("Z"))
@@ -382,13 +471,13 @@ class DatabaseTests(unittest.TestCase):
                 self.connection.execute(
                     """
                     SELECT printed_duration_ms, catalog_duration_ms,
-                           verified_duration_ms
+                           catalog_duration_source, verified_duration_ms
                     FROM track WHERE track_id = ?
                     """,
                     (track_id,),
                 ).fetchone()
             ),
-            (None, None, None),
+            (None, None, None, None),
         )
 
         self.connection.execute(
@@ -396,6 +485,7 @@ class DatabaseTests(unittest.TestCase):
             UPDATE track
             SET printed_duration_ms = 182000,
                 catalog_duration_ms = 183000,
+                catalog_duration_source = 'discogs',
                 verified_duration_ms = 184000,
                 transition_type = 'continuous'
             WHERE track_id = ?
@@ -403,15 +493,24 @@ class DatabaseTests(unittest.TestCase):
             (track_id,),
         )
         row = self.connection.execute(
-            "SELECT verified_duration_ms, transition_type FROM track WHERE track_id = ?",
+            """
+            SELECT verified_duration_ms, transition_type, catalog_duration_source
+            FROM track WHERE track_id = ?
+            """,
             (track_id,),
         ).fetchone()
         self.assertEqual(row["verified_duration_ms"], 184000)
         self.assertEqual(row["transition_type"], "continuous")
+        self.assertEqual(row["catalog_duration_source"], "discogs")
 
         with self.assertRaises(sqlite3.IntegrityError):
             self.connection.execute(
                 "UPDATE track SET transition_type = 'unknown-value' WHERE track_id = ?",
+                (track_id,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.connection.execute(
+                "UPDATE track SET catalog_duration_source = 'unknown' WHERE track_id = ?",
                 (track_id,),
             )
         with self.assertRaises(sqlite3.IntegrityError):

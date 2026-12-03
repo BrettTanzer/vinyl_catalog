@@ -80,10 +80,29 @@ button:disabled {
 .skip-link:focus { top: 12px; }
 
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
   max-width: 980px;
   margin: 0 auto;
-  padding: 20px 16px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  padding: calc(12px + env(safe-area-inset-top)) 16px 10px;
 }
+
+.app-header h1 { margin: 2px 0 0; }
+
+.primary-navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.primary-navigation button { min-height: 46px; }
 
 .app-header h1, .step-heading h2 {
   margin: 2px 0 6px;
@@ -266,6 +285,82 @@ textarea { resize: vertical; }
 
 .action-row button { flex: 1 1 150px; }
 
+.collection-view {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 16px;
+}
+
+.collection-filters {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 12px;
+}
+
+.collection-filter-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.collection-filter-row label { margin-top: 8px; }
+
+.collection-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.collection-card {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 10px;
+}
+
+.collection-cover {
+  display: grid;
+  width: 72px;
+  height: 72px;
+  place-items: center;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+.cover-placeholder {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+.collection-card-details { min-width: 0; }
+.collection-card-details h3 { margin: 0 0 4px; overflow-wrap: anywhere; }
+.collection-artist { margin: 0 0 6px; overflow-wrap: anywhere; }
+.collection-card .metadata { font-size: 0.88rem; }
+.collection-view #collection-count { margin: 12px 0 0; }
+
+.location-editor { display: grid; gap: 8px; }
+.location-editor label { margin: 4px 0 0; }
+.record-loan-fields { display: grid; gap: 5px; }
+
+.danger-button {
+  border: 1px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.delete-copy-section { border-color: var(--danger); }
+.delete-copy-section p { color: var(--muted); }
+
 .direct-release {
   margin-top: 18px;
   border-top: 1px solid var(--border);
@@ -274,7 +369,7 @@ textarea { resize: vertical; }
 
 .direct-release summary { cursor: pointer; min-height: 44px; padding: 12px 0; }
 
-.candidate-grid, .comparison-list, .preview-content,
+.candidate-grid, .comparison-list, .preview-content, .pressing-candidates,
 .confirmation-summary, .record-content, .complete-content {
   display: grid;
   gap: 10px;
@@ -405,6 +500,19 @@ textarea { resize: vertical; }
   .preview-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .record-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .step { padding: 22px; }
+  .collection-view { padding: 22px; }
+  .collection-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .collection-card { grid-template-columns: 84px minmax(0, 1fr); gap: 12px; }
+  .collection-cover { width: 84px; height: 84px; }
+}
+
+@media (min-width: 540px) {
+  .app-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .primary-navigation { grid-template-columns: repeat(2, auto); }
 }
 
 @media (min-width: 860px) {

@@ -45,6 +45,16 @@ class RateLimitError(DiscogsError):
 class ProviderUnavailableError(DiscogsError):
     code = "discogs_unavailable"
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        provider_message: Optional[str] = None,
+    ):
+        super().__init__(message, status_code=status_code)
+        self.provider_message = provider_message
+
 
 class TimeoutError(DiscogsError):
     code = "discogs_timeout"
@@ -168,9 +178,25 @@ class DiscogsClient:
                     "The requested Discogs release was not found",
                     status_code=404,
                 ) from error
+            provider_message = None
+            if error.code == 400:
+                body = error.read(4096)
+                try:
+                    error_payload = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    error_payload = None
+                if isinstance(error_payload, dict):
+                    raw_message = error_payload.get("message")
+                    if isinstance(raw_message, str):
+                        provider_message = " ".join(raw_message.split())[:200]
+                        if self.token:
+                            provider_message = provider_message.replace(
+                                self.token, "[redacted]"
+                            )
             raise ProviderUnavailableError(
                 f"Discogs returned HTTP {error.code}",
                 status_code=error.code,
+                provider_message=provider_message,
             ) from error
         except (socket.timeout, TimeoutError) as error:
             raise TimeoutError(
@@ -207,6 +233,48 @@ class DiscogsClient:
             "results": results,
             "rate_limit": self._rate_limit_info(headers),
         }
+
+    def get_master(self, master_id: int) -> dict[str, Any]:
+        if isinstance(master_id, bool) or not isinstance(master_id, int) or master_id < 1:
+            raise ValueError("Discogs master ID must be a positive integer")
+        payload, headers = self._request(f"/masters/{master_id}")
+        if payload.get("id") != master_id:
+            raise MalformedResponseError(
+                "Discogs master response did not contain the requested master ID",
+            )
+        return {
+            "detail": payload,
+            "rate_limit": self._rate_limit_info(headers),
+        }
+
+    def get_master_versions(self, master_id: int) -> dict[str, Any]:
+        if isinstance(master_id, bool) or not isinstance(master_id, int) or master_id < 1:
+            raise ValueError("Discogs master ID must be a positive integer")
+
+        versions = []
+        page = 1
+        pages = 1
+        rate_limit = {}
+        while page <= pages:
+            payload, headers = self._request(
+                f"/masters/{master_id}/versions",
+                {"per_page": 100, "page": page},
+            )
+            page_versions = payload.get("versions")
+            if not isinstance(page_versions, list):
+                raise MalformedResponseError(
+                    "Discogs master versions response did not contain a version list",
+                )
+            versions.extend(page_versions)
+            pagination = payload.get("pagination")
+            if page == 1 and isinstance(pagination, dict):
+                total_pages = pagination.get("pages")
+                if isinstance(total_pages, int) and total_pages > 0:
+                    pages = total_pages
+            rate_limit = self._rate_limit_info(headers)
+            page += 1
+
+        return {"versions": versions, "rate_limit": rate_limit}
 
     def get_release(self, release_id: int) -> dict[str, Any]:
         if isinstance(release_id, bool) or not isinstance(release_id, int) or release_id < 1:

@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from datetime import datetime
 import math
+import re
 import sqlite3
 from typing import Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
@@ -773,6 +774,8 @@ class CatalogService:
     ) -> Dict[str, object]:
         allowed = (
             "release_id",
+            "pressing_status",
+            "discogs_release_id",
             "media_grade",
             "sleeve_grade",
             "media_condition_notes",
@@ -787,6 +790,8 @@ class CatalogService:
         self._reject_unknown_fields(values, allowed)
         merged = {
             "release_id": None,
+            "pressing_status": "unresolved",
+            "discogs_release_id": None,
             "media_grade": None,
             "sleeve_grade": None,
             "media_condition_notes": None,
@@ -805,6 +810,21 @@ class CatalogService:
         if merged["release_id"] is None:
             raise ValidationError("release_id is required")
         self._require_exists("release", "release_id", merged["release_id"], "Release")
+        if merged["pressing_status"] not in ("unresolved", "probable", "exact"):
+            raise ValidationError(
+                "pressing_status must be unresolved, probable, or exact"
+            )
+        discogs_release_id = merged["discogs_release_id"]
+        if discogs_release_id is not None and (
+            isinstance(discogs_release_id, bool)
+            or not isinstance(discogs_release_id, int)
+            or discogs_release_id < 1
+        ):
+            raise ValidationError("discogs_release_id must be a positive integer")
+        if discogs_release_id is not None and merged["pressing_status"] == "unresolved":
+            raise ValidationError(
+                "discogs_release_id may be linked only to a probable or exact pressing"
+            )
         for field in ("media_grade", "sleeve_grade"):
             grade = merged[field]
             if grade is not None and grade not in ("M", "NM", "VG+", "VG", "G+", "G", "F", "P"):
@@ -1021,6 +1041,7 @@ class CatalogService:
         *,
         printed_duration_ms: Optional[int] = None,
         catalog_duration_ms: Optional[int] = None,
+        catalog_duration_source: Optional[str] = None,
         verified_duration_ms: Optional[int] = None,
         transition_type: Optional[str] = None,
         transition_notes: Optional[str] = None,
@@ -1033,6 +1054,7 @@ class CatalogService:
                 "position": position,
                 "printed_duration_ms": printed_duration_ms,
                 "catalog_duration_ms": catalog_duration_ms,
+                "catalog_duration_source": catalog_duration_source,
                 "verified_duration_ms": verified_duration_ms,
                 "transition_type": transition_type,
                 "transition_notes": transition_notes,
@@ -1059,6 +1081,7 @@ class CatalogService:
             "title",
             "printed_duration_ms",
             "catalog_duration_ms",
+            "catalog_duration_source",
             "verified_duration_ms",
             "transition_type",
             "transition_notes",
@@ -1070,6 +1093,7 @@ class CatalogService:
             "title": None,
             "printed_duration_ms": None,
             "catalog_duration_ms": None,
+            "catalog_duration_source": None,
             "verified_duration_ms": None,
             "transition_type": None,
             "transition_notes": None,
@@ -1077,6 +1101,13 @@ class CatalogService:
         if current is not None:
             merged.update({key: current[key] for key in merged})
         merged.update(fields)
+        if (
+            current is not None
+            and "catalog_duration_ms" in fields
+            and "catalog_duration_source" not in fields
+            and fields["catalog_duration_ms"] != current["catalog_duration_ms"]
+        ):
+            merged["catalog_duration_source"] = None
         if merged["side_id"] is None:
             raise ValidationError("side_id is required")
         self._require_exists("side", "side_id", merged["side_id"], "Side")
@@ -1091,6 +1122,21 @@ class CatalogService:
             "verified_duration_ms",
         ):
             merged[field] = _optional_duration(merged[field], field)
+        if merged["catalog_duration_source"] not in (
+            None,
+            "discogs",
+            "musicbrainz",
+        ):
+            raise ValidationError(
+                "catalog_duration_source must be 'discogs' or 'musicbrainz'"
+            )
+        if merged["catalog_duration_ms"] is None:
+            if merged["catalog_duration_source"] is not None:
+                raise ValidationError(
+                    "catalog_duration_source requires catalog_duration_ms"
+                )
+        elif "catalog_duration_ms" in fields and fields["catalog_duration_ms"] is None:
+            merged["catalog_duration_source"] = None
         transition = merged["transition_type"]
         if transition is not None and transition not in (
             "standard_gap",
@@ -1849,6 +1895,74 @@ class CatalogService:
             "album": album,
             "discs": discs,
         }
+
+    def list_collection(self) -> List[Dict[str, object]]:
+        rows = self.connection.execute(
+            """
+            SELECT
+                copy.copy_id,
+                copy.vinyl_id,
+                copy.pressing_status,
+                copy.discogs_release_id,
+                copy.media_grade,
+                copy.sleeve_grade,
+                copy.location_id,
+                location.name AS location_name,
+                release.release_id,
+                release.release_description,
+                album.album_id,
+                album.title AS album_title,
+                (
+                    SELECT image.external_url
+                    FROM image
+                    WHERE image.album_id = album.album_id
+                      AND image.external_url IS NOT NULL
+                    ORDER BY image.is_primary DESC, image.image_id
+                    LIMIT 1
+                ) AS cover_art_url
+            FROM copy
+            JOIN release ON release.release_id = copy.release_id
+            JOIN album ON album.album_id = release.album_id
+            LEFT JOIN location ON location.location_id = copy.location_id
+            ORDER BY album.title COLLATE NOCASE, copy.vinyl_id
+            """
+        ).fetchall()
+        items = [dict(row) for row in rows]
+        album_ids = list(dict.fromkeys(item["album_id"] for item in items))
+        if not album_ids:
+            return items
+
+        placeholders = ",".join("?" for _ in album_ids)
+        artist_rows = self.connection.execute(
+            f"""
+            SELECT
+                album_artist.album_id,
+                COALESCE(NULLIF(album_artist.credited_name, ''), artist.canonical_name)
+                    AS artist_name
+            FROM album_artist
+            JOIN artist ON artist.artist_id = album_artist.artist_id
+            WHERE album_artist.album_id IN ({placeholders})
+            ORDER BY album_artist.album_id, album_artist.position
+            """,
+            album_ids,
+        ).fetchall()
+        artists_by_album: Dict[str, List[str]] = {}
+        for artist_row in artist_rows:
+            artists_by_album.setdefault(artist_row["album_id"], []).append(
+                artist_row["artist_name"]
+            )
+
+        for item in items:
+            item["artist_names"] = ", ".join(
+                artists_by_album.get(item["album_id"], [])
+            )
+            description = item["release_description"]
+            year = re.search(
+                r"(?<!\d)(?:18|19|20)\d{2}(?!\d)",
+                description if isinstance(description, str) else "",
+            )
+            item["release_year"] = int(year.group()) if year else None
+        return items
 
     def search_albums_by_title(self, query: str) -> List[Dict[str, object]]:
         query = _required_text(query, "title query")
