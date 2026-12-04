@@ -93,8 +93,9 @@ network. The selection response includes personal copy details. Do not copy an e
 database into add-on storage without a verified backup and an explicit
 migration decision. The integration-branch image built and ran on HA Green.
 Ingress selection and restart persistence were tested with a synthetic
-database, and unauthenticated requests from another app were denied.
-Live authenticated Listener access and persistence across upgrades remain untested.
+database. Live authenticated Listener reads succeeded, while unauthenticated
+reads and authenticated deletes from another app were denied. Persistence
+across upgrades remains untested.
 
 The collection UI can select or clear a playback copy. The selection is
 persisted in schema version 4, and the selection API returns that copy's
