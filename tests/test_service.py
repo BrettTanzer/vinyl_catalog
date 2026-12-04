@@ -354,7 +354,7 @@ class CatalogServiceTests(unittest.TestCase):
         metadata = self.service.get_catalog_metadata()
         updated = self.service.update_catalog_name("Brett's Records")
         self.assertEqual(updated["catalog_id"], metadata["catalog_id"])
-        self.assertEqual(updated["schema_version"], 3)
+        self.assertEqual(updated["schema_version"], 4)
         self.assertEqual(updated["catalog_name"], "Brett's Records")
         self.service.create_album("Blue Album")
         self.assertEqual(len(self.service.search_albums_by_title("blue")), 1)

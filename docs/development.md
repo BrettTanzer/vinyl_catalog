@@ -4,8 +4,9 @@
 
 The supported development/test baseline is CPython 3.15.x; the current tested
 patch version is 3.15.2. Runtime dependencies, including pinned transitive
-versions, are listed in `requirements.txt`. API test-client dependencies are
-separate in `requirements-dev.txt`.
+versions, are listed in `src/requirements.txt`, referenced by the root
+`requirements.txt`. API test-client dependencies are separate in
+`requirements-dev.txt`.
 
 Install the API and test dependencies from the repository root:
 
@@ -28,10 +29,9 @@ Home Assistant Linux ARM64 container.
 - Database, service, and API tests: `tests/test_database.py`,
   `tests/test_service.py`, `tests/test_api.py`
 
-The database path is supplied by the caller. The implementation does not
-select a Home Assistant Green path or configure media directories. The API
-reads `VINYL_CATALOG_DB`; if unset, it uses `vinyl_catalog.db` in the current
-working directory.
+The database path is supplied by the caller. The API reads `VINYL_CATALOG_DB`;
+if unset, it uses `vinyl_catalog.db` in the current working directory. The
+experimental add-on sets a persistent Home Assistant path, as described below.
 
 From the repository root in PowerShell, initialize or open a development
 database with:
@@ -80,6 +80,20 @@ layer at startup. Each request receives its own database connection and
 `CatalogService`; the connection is closed when the request finishes. The API
 does not select a production Home Assistant path, and the bind/port shown are
 for local development only.
+
+The Home Assistant add-on definition in `src/config.yaml` uses ingress without
+publishing a host port, and stores its SQLite database at
+`/data/vinyl_catalog.db`. In add-on mode the server accepts ingress from the
+Supervisor; a configured Listener key of at least 32 characters grants only
+read access to `GET /api/playback/selection` on the internal add-on network.
+The Listener integration is not implemented yet. Do not copy an existing
+database into add-on storage without a verified backup and an explicit
+migration decision. The add-on image has not yet been built or tested on HA.
+
+The collection UI can select or clear a playback copy. The selection is
+persisted in schema version 4, and the selection API returns that copy's
+current record, including available side and track timings. Selection alone
+does not identify the playing track or affect the Listener.
 
 ## Discogs-assisted cataloging
 
@@ -165,8 +179,8 @@ python -m uvicorn vinyl_catalog.api:app --host 127.0.0.1 --port 8000
 Open the cataloging workflow at
 [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/). The API remains at
 `/api`, documentation at `/docs`, and the JSON schema at `/openapi.json`.
-Frontend assets are served locally from `/static`; browser JavaScript uses only
-relative `/api` URLs and never receives or sends the Discogs token.
+Frontend assets and API requests resolve relative to the application base path
+for ingress support; browser JavaScript never receives or sends the Discogs token.
 
 For a manual cataloging test, search by barcode, artist/title, or catalog
 number; select and optionally compare candidates; review release details and

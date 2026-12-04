@@ -15,6 +15,8 @@ const state = {
   importResult: null,
   currentRecord: null,
   collection: [],
+  playbackVinylId: null,
+  playbackSelectionKnown: false,
   locations: [],
   loading: false,
 };
@@ -113,7 +115,7 @@ async function apiRequest(path, options = {}, timeoutMs = 20000) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(path, {
+    const response = await fetch(new URL(path.replace(/^\//, ""), document.baseURI), {
       ...options,
       signal: controller.signal,
       headers: {
@@ -325,7 +327,6 @@ function renderCandidates() {
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
-
     const radioLabel = document.createElement("label");
     radioLabel.className = "candidate-select";
     const radio = document.createElement("input");
@@ -480,6 +481,15 @@ function renderCollection() {
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
+    const isSelected = state.playbackVinylId === item.vinyl_id;
+    const playbackButton = safeText(
+      actions, "button",
+      isSelected ? "Clear playing selection" : "Select for playback",
+      "secondary-button"
+    );
+    playbackButton.type = "button";
+    playbackButton.disabled = !state.playbackSelectionKnown;
+    playbackButton.addEventListener("click", () => selectForPlayback(item.vinyl_id, isSelected));
     const viewButton = safeText(actions, "button", "Details", "primary-button");
     viewButton.type = "button";
     viewButton.addEventListener("click", () => openCatalogRecord(item.vinyl_id));
@@ -500,11 +510,39 @@ async function showCollection() {
   setStatus("Loading your collection...", true);
   try {
     state.collection = await apiRequest("/api/collection");
+    try {
+      const selection = await apiRequest("/api/playback/selection");
+      state.playbackVinylId = selection.record?.copy?.vinyl_id || null;
+      state.playbackSelectionKnown = true;
+    } catch (error) {
+      state.playbackVinylId = null;
+      state.playbackSelectionKnown = false;
+      showError(`Could not load the playback selection: ${error.message}`, error.code);
+    }
     renderCollection();
     goToStep("collection");
   } catch (error) {
     showError(error.message, error.code);
   } finally {
+    setStatus("");
+  }
+}
+
+async function selectForPlayback(vinylId, clear) {
+  clearError();
+  setStatus("Updating playback selection...", true);
+  try {
+    const selection = await apiRequest("/api/playback/selection", clear
+      ? { method: "DELETE" }
+      : { method: "PUT", body: JSON.stringify({ vinyl_id: vinylId }) });
+    state.playbackVinylId = selection.record?.copy?.vinyl_id || null;
+    renderCollection();
+    setStatus(clear ? "Playback selection cleared." : `${vinylId} selected for playback.`);
+  } catch (error) {
+    state.playbackVinylId = null;
+    state.playbackSelectionKnown = false;
+    renderCollection();
+    showError(error.message, error.code);
     setStatus("");
   }
 }

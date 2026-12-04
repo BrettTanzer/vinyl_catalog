@@ -1,6 +1,7 @@
 """Local FastAPI boundary for the Vinyl Catalog service."""
 
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
 import os
@@ -392,6 +393,14 @@ class CatalogRecordResponse(ResponseModel):
     release: ReleaseResponse
     album: AlbumResponse
     discs: list[DiscRecordResponse] = Field(default_factory=list)
+
+
+class PlaybackSelectionRequest(RequestModel):
+    vinyl_id: str = Field(min_length=1)
+
+
+class PlaybackSelectionResponse(ResponseModel):
+    record: Optional[CatalogRecordResponse]
 
 
 class CollectionItemResponse(ResponseModel):
@@ -812,6 +821,26 @@ def create_app(
     )
     app.state.discogs_client = discogs_client
     app.state.musicbrainz_client = musicbrainz_client
+    if os.environ.get("VINYL_CATALOG_INGRESS_ONLY") == "1":
+        listener_api_key = os.environ.get("VINYL_LISTENER_API_KEY", "")
+
+        @app.middleware("http")
+        async def restrict_addon_access(request: Request, call_next):
+            from_supervisor = request.client and request.client.host == "172.30.32.2"
+            supplied = request.headers.get("authorization", "")
+            listener_allowed = (
+                bool(listener_api_key)
+                and len(listener_api_key) >= 32
+                and request.method == "GET"
+                and request.url.path == "/api/playback/selection"
+                and hmac.compare_digest(
+                    supplied.encode("utf-8"), f"Bearer {listener_api_key}".encode("utf-8")
+                )
+            )
+            if not from_supervisor and not listener_allowed:
+                return _error_response(403, "forbidden", "Access denied.")
+            return await call_next(request)
+
     router = APIRouter(
         prefix="/api",
         responses={
@@ -1089,6 +1118,21 @@ def create_app(
     )
     def get_record(vinyl_id: str, service: CatalogService = service_dep):
         return service.get_catalog_record(vinyl_id)
+
+    @router.get("/playback/selection", response_model=PlaybackSelectionResponse)
+    def get_playback_selection(service: CatalogService = service_dep):
+        return {"record": service.get_playback_copy()}
+
+    @router.put("/playback/selection", response_model=PlaybackSelectionResponse)
+    def select_playback_copy(
+        body: PlaybackSelectionRequest, service: CatalogService = service_dep
+    ):
+        return {"record": service.select_playback_copy(body.vinyl_id)}
+
+    @router.delete("/playback/selection", response_model=PlaybackSelectionResponse)
+    def clear_playback_selection(service: CatalogService = service_dep):
+        service.clear_playback_copy()
+        return {"record": None}
 
     @router.post(
         "/artists",

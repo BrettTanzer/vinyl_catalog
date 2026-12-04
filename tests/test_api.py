@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -43,7 +44,7 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(
             health.json(),
-            {"status": "ok", "database": "available", "schema_version": 3},
+            {"status": "ok", "database": "available", "schema_version": 4},
         )
 
         locations = self.client.get("/api/locations")
@@ -57,6 +58,69 @@ class CatalogAPITests(unittest.TestCase):
                 "On Loan",
             },
         )
+
+    def test_playback_selection_tracks_live_record_and_clears_on_deletion(self):
+        self.assertIsNone(self.client.get("/api/playback/selection").json()["record"])
+        album, release = self._create_album_release()
+        copy = self._create_copy(release["release_id"])
+        disc = self.client.post(
+            f"/api/releases/{release['release_id']}/discs", json={"disc_number": 1}
+        ).json()
+        side = self.client.post(
+            f"/api/discs/{disc['disc_id']}/sides", json={"side_label": "A", "position": 1}
+        ).json()
+        self.client.post(
+            f"/api/sides/{side['side_id']}/tracks",
+            json={"title": "First", "position": 1, "catalog_duration_ms": 180000},
+        )
+        selected = self.client.put(
+            "/api/playback/selection", json={"vinyl_id": copy["vinyl_id"]}
+        )
+        self.assertEqual(selected.status_code, 200, selected.text)
+        self.assertEqual(selected.json()["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+        self.assertEqual(
+            selected.json()["record"]["discs"][0]["sides"][0]["tracks"][0][
+                "catalog_duration_ms"
+            ],
+            180000,
+        )
+        self.client.patch(f"/api/albums/{album['album_id']}", json={"title": "Changed"})
+        self.assertEqual(
+            self.client.get("/api/playback/selection").json()["record"]["album"]["title"],
+            "Changed",
+        )
+        invalid = self.client.put(
+            "/api/playback/selection", json={"vinyl_id": "VINYL-9999"}
+        )
+        self.assertEqual(invalid.status_code, 404)
+        self.assertEqual(
+            self.client.get("/api/playback/selection").json()["record"]["copy"]["vinyl_id"],
+            copy["vinyl_id"],
+        )
+        self.assertEqual(self.client.delete(f"/api/copies/{copy['copy_id']}").status_code, 204)
+        self.assertIsNone(self.client.get("/api/playback/selection").json()["record"])
+        self.assertIsNone(self.client.delete("/api/playback/selection").json()["record"])
+
+    def test_home_assistant_ingress_and_listener_access_are_restricted(self):
+        token = "test-listener-key-" + "x" * 32
+        environment = {
+            "VINYL_CATALOG_INGRESS_ONLY": "1",
+            "VINYL_LISTENER_API_KEY": token,
+        }
+        with patch.dict("os.environ", environment):
+            app = create_app(self.database_path)
+        with TestClient(app, client=("172.30.32.2", 1234)) as supervisor:
+            self.assertEqual(supervisor.get("/api/health").status_code, 200)
+        with TestClient(app, client=("172.30.32.5", 1234)) as other:
+            self.assertEqual(other.get("/api/health").status_code, 403)
+            self.assertEqual(other.get("/api/playback/selection").status_code, 403)
+            headers = {"Authorization": f"Bearer {token}"}
+            self.assertEqual(other.get("/api/playback/selection", headers=headers).status_code, 200)
+            self.assertEqual(
+                other.put("/api/playback/selection", headers=headers, json={"vinyl_id": "VINYL-0001"}).status_code,
+                403,
+            )
+            self.assertEqual(other.get("/api/collection", headers=headers).status_code, 403)
 
     def test_artist_album_relationship_alias_and_updates(self):
         artist_response = self.client.post(

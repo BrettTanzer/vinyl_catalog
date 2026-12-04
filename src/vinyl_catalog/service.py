@@ -1881,6 +1881,30 @@ class CatalogService:
 
     # Complete catalog retrieval and V1 search
 
+    def select_playback_copy(self, vinyl_id: str) -> Dict[str, object]:
+        copy_record = self.get_copy_by_vinyl_id(vinyl_id)
+        self.connection.execute(
+            """
+            INSERT INTO playback_selection (singleton, copy_id) VALUES (1, ?)
+            ON CONFLICT(singleton) DO UPDATE SET copy_id = excluded.copy_id
+            """,
+            (copy_record["copy_id"],),
+        )
+        return self.get_catalog_record(copy_record["vinyl_id"])
+
+    def get_playback_copy(self) -> Optional[Dict[str, object]]:
+        row = self.connection.execute(
+            """
+            SELECT copy.vinyl_id FROM playback_selection
+            JOIN copy ON copy.copy_id = playback_selection.copy_id
+            WHERE playback_selection.singleton = 1
+            """
+        ).fetchone()
+        return self.get_catalog_record(row["vinyl_id"]) if row else None
+
+    def clear_playback_copy(self) -> None:
+        self.connection.execute("DELETE FROM playback_selection WHERE singleton = 1")
+
     def _identifiers_for(self, entity_type: str, entity_id: str):
         rows = self.connection.execute(
             """

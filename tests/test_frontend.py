@@ -46,8 +46,8 @@ class FrontendContractTests(unittest.TestCase):
         css = self.client.get("/static/styles.css").text
         javascript = self.client.get("/static/app.js").text
 
-        self.assertIn('href="/static/styles.css"', html)
-        self.assertIn('src="/static/app.js"', html)
+        self.assertIn('href="static/styles.css"', html)
+        self.assertIn('src="static/app.js"', html)
         self.assertIn("Find the record", html)
         self.assertIn("My Collection", html)
         self.assertIn('id="nav-collection"', html)
@@ -74,6 +74,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("Fill missing durations from MusicBrainz", javascript)
         self.assertIn("/durations/musicbrainz", javascript)
         self.assertIn("Delete copy", javascript)
+        self.assertIn("Select for playback", javascript)
+        self.assertIn("/api/playback/selection", javascript)
         self.assertIn("/api/copies/${encodeURIComponent(record.copy.copy_id)}", javascript)
 
         for grade in ("M", "NM", "VG+", "VG", "G+", "G", "F", "P"):
@@ -178,6 +180,18 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("canSelectPhysicalRecord", primary_section)
         self.assertIn("seenAlbums", javascript)
         self.assertIn("master-", javascript)
+
+    def test_playback_controls_belong_to_collection_not_search_results(self):
+        javascript = self.client.get("/static/app.js").text
+        candidates = javascript.split("function renderCandidates()", 1)[1].split(
+            "function selectCandidate", 1
+        )[0]
+        collection = javascript.split("function renderCollection()", 1)[1].split(
+            "async function showCollection", 1
+        )[0]
+        self.assertNotIn("selectForPlayback", candidates)
+        self.assertIn("selectForPlayback(item.vinyl_id, isSelected)", collection)
+        self.assertIn("playbackButton.disabled = !state.playbackSelectionKnown", collection)
 
 
 class MockDiscogsClient(DiscogsClient):
