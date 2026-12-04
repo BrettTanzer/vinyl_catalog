@@ -823,6 +823,8 @@ def create_app(
     app.state.musicbrainz_client = musicbrainz_client
     if os.environ.get("VINYL_CATALOG_INGRESS_ONLY") == "1":
         listener_api_key = os.environ.get("VINYL_LISTENER_API_KEY", "")
+        if listener_api_key and not re.fullmatch(r"[A-Za-z0-9_-]{32,}", listener_api_key):
+            raise ValueError("Listener key must be at least 32 URL-safe characters")
 
         @app.middleware("http")
         async def restrict_addon_access(request: Request, call_next):
@@ -830,7 +832,6 @@ def create_app(
             supplied = request.headers.get("authorization", "")
             listener_allowed = (
                 bool(listener_api_key)
-                and len(listener_api_key) >= 32
                 and request.method == "GET"
                 and request.url.path == "/api/playback/selection"
                 and hmac.compare_digest(

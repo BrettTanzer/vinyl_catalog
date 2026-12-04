@@ -114,6 +114,14 @@ class CatalogAPITests(unittest.TestCase):
         with TestClient(app, client=("172.30.32.5", 1234)) as other:
             self.assertEqual(other.get("/api/health").status_code, 403)
             self.assertEqual(other.get("/api/playback/selection").status_code, 403)
+            self.assertEqual(
+                other.get("/api/health", headers={"X-Forwarded-For": "172.30.32.2"}).status_code,
+                403,
+            )
+            self.assertEqual(
+                other.get("/api/playback/selection", headers={"Authorization": "Bearer wrong"}).status_code,
+                403,
+            )
             headers = {"Authorization": f"Bearer {token}"}
             self.assertEqual(other.get("/api/playback/selection", headers=headers).status_code, 200)
             self.assertEqual(
@@ -121,6 +129,13 @@ class CatalogAPITests(unittest.TestCase):
                 403,
             )
             self.assertEqual(other.get("/api/collection", headers=headers).status_code, 403)
+
+    def test_invalid_listener_key_fails_configuration(self):
+        for key in ("short", "x" * 31 + " ", "x" * 31 + "\n"):
+            with self.subTest(key=key), patch.dict(
+                "os.environ", {"VINYL_CATALOG_INGRESS_ONLY": "1", "VINYL_LISTENER_API_KEY": key}
+            ), self.assertRaisesRegex(ValueError, "at least 32 URL-safe"):
+                create_app(self.database_path)
 
     def test_artist_album_relationship_alias_and_updates(self):
         artist_response = self.client.post(

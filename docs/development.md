@@ -84,14 +84,17 @@ for local development only.
 The Home Assistant add-on definition in `src/config.yaml` uses ingress without
 publishing a host port, and stores its SQLite database at
 `/data/vinyl_catalog.db`. In add-on mode the server accepts ingress from the
-Supervisor; a configured Listener key of at least 32 characters grants only
+Supervisor; a configured Listener key of at least 32 URL-safe characters grants only
 read access to `GET /api/playback/selection` on the internal add-on network.
-The Listener integration is not implemented yet. Do not copy an existing
+Use a unique secret generated from at least 32 random bytes, encoded as
+URL-safe base64 without padding. The Listener connects only to the local app
+hostname; the HTTP traffic is not encrypted from observers on the internal
+network. The selection response includes personal copy details. Do not copy an existing
 database into add-on storage without a verified backup and an explicit
 migration decision. The integration-branch image built and ran on HA Green.
 Ingress selection and restart persistence were tested with a synthetic
 database, and unauthenticated requests from another app were denied.
-Authenticated Listener access and persistence across upgrades remain untested.
+Live authenticated Listener access and persistence across upgrades remain untested.
 
 The collection UI can select or clear a playback copy. The selection is
 persisted in schema version 4, and the selection API returns that copy's
