@@ -17,8 +17,8 @@ python -m pip install -r requirements-dev.txt
 FastAPI 0.165.0 and Uvicorn 0.54.0 are runtime dependencies. The Starlette
 test client uses HTTPX2 2.16.2. No multipart parser, ORM, or async SQLite
 dependency is installed. These packages installed successfully in a fresh
-CPython 3.15.2 Windows ARM64 environment. This does not validate the future
-Home Assistant Linux ARM64 container.
+CPython 3.15.2 Windows ARM64 environment. The experimental Home Assistant
+Linux ARM64 container has also built and started.
 
 ## SQLite database layer
 
@@ -88,7 +88,10 @@ Supervisor; a configured Listener key of at least 32 characters grants only
 read access to `GET /api/playback/selection` on the internal add-on network.
 The Listener integration is not implemented yet. Do not copy an existing
 database into add-on storage without a verified backup and an explicit
-migration decision. The add-on image has not yet been built or tested on HA.
+migration decision. The integration-branch image built and ran on HA Green.
+Ingress selection and restart persistence were tested with a synthetic
+database, and unauthenticated requests from another app were denied.
+Authenticated Listener access and persistence across upgrades remain untested.
 
 The collection UI can select or clear a playback copy. The selection is
 persisted in schema version 4, and the selection API returns that copy's

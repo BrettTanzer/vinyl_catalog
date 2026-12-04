@@ -8,10 +8,10 @@
 MusicBrainz reference-duration enrichment, and a mobile collection-management
 UI with album-first add, collection browse/search, location editing, pressing
 refinement, and per-track reference details are implemented. Listener-driven
-identification, media upload, and Home Assistant packaging remain
-unimplemented in the merged baseline. Local work in progress adds migration 004,
-manual playback selection, and experimental, unverified Home Assistant
-packaging; Listener-driven identification remains unimplemented.
+identification, media upload, and Home Assistant packaging are absent from the
+merged baseline. Integration-branch work adds migration 004, manual playback
+selection, and experimental Home Assistant packaging tested on HA Green with a
+test database; Listener-driven identification remains unimplemented.
 Cover-photo-assisted album search is deferred. See
 [development.md](./development.md). This document does not define SQLite DDL.
 
