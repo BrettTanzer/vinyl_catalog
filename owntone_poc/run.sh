@@ -11,6 +11,7 @@ if ! id owntone >/dev/null 2>&1; then
 fi
 
 mkdir -p /etc/owntone /data/cache
+umask 077
 cat > /etc/owntone/owntone.conf <<EOF
 general {
   uid = "owntone"
@@ -33,7 +34,13 @@ library {
 audio {
   type = "disabled"
 }
+
+mpd {
+  port = 0
+  http_port = 0
+}
 EOF
 
+chmod 0600 /etc/owntone/owntone.conf
 chown -R owntone:owntone /etc/owntone /data/cache
 exec /sbin/init
