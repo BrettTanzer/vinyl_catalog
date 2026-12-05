@@ -1,0 +1,19 @@
+name: "OwnTone POC"
+version: "0.1.0"
+slug: "owntone_poc"
+description: "Isolated OwnTone AirPlay output experiment for Bedroom 1 and HomeView."
+url: "https://github.com/owntone/owntone-container"
+arch:
+  - aarch64
+startup: application
+boot: manual
+init: false
+host_network: true
+map:
+  - type: app_config
+    path: /etc/owntone
+    read_only: false
+options:
+  admin_password: ""
+schema:
+  admin_password: password?
