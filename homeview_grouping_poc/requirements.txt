@@ -1,0 +1,4 @@
+# PT-002 experiment dependency only.
+# Do NOT add this to src/requirements.txt or any production manifest.
+# Home Assistant already ships pyatv; this is for the standalone PC/Green CLI.
+pyatv>=0.18.0

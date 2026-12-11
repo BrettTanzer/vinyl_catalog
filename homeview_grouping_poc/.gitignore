@@ -1,0 +1,5 @@
+# PT-002: everything secret or machine-local stays out of Git.
+local/
+__pycache__/
+*.pyc
+.venv/
