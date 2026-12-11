@@ -1,7 +1,9 @@
 # PT-002 Test Results
 
-Status date: 2026-12-11 (local preparation complete; no live HomeView test
-has been performed).
+Status date: 2026-12-11. Local preparation complete **and the live test
+(steps A–J) was performed and passed** against the Living Room HomeView
+(`HomeAccessory17,1`, firmware 27.2.2, 192.168.4.41) with Brett verifying
+every audible step.
 
 Classifications:
 
@@ -31,39 +33,73 @@ listed separately and are **not** test results.
 Mocked tests establish API compatibility and safety behavior only. They do
 **not** establish real HomeView compatibility.
 
-## B. Capabilities requiring real HomeView hardware
+## B. Capabilities tested against the real HomeView (2026-12-11)
 
 | Capability | Status | Notes |
 | --- | --- | --- |
-| PIN appears on HomeView via HAP pair-setup with `X-Apple-Client-Name` | IMPLEMENTED BUT UNTESTED | Documentation claim: works per ha-homeview README and postlund/pyatv#2894 |
-| Pairing completes; credentials accepted on reconnect | IMPLEMENTED BUT UNTESTED | |
-| MRP-over-AirPlay tunnel opens with `MrpTunnel.Force` on a HomeView | IMPLEMENTED BUT UNTESTED | Documentation claim: ha-homeview uses exactly this |
-| `OutputDevices` / `SetOutputDevices` report Available on our HomeView | UNKNOWN | |
-| Read current group membership | IMPLEMENTED BUT UNTESTED | |
-| Add a speaker to a HomeView-owned (Safari) session | UNKNOWN | **The core PT-002 question.** ha-homeview documents grouping for sessions "the HomeView plays" incl. iPhone AirPlay; a Safari-originated session is analogous but unverified |
-| Added speaker audibly reproduces the stream | UNKNOWN | Reported membership is explicitly not success (cf. PT-001: OwnTone showed active playback while HomeView stayed silent) |
-| Synchronized playback across speakers | UNKNOWN | |
-| Now Playing preserved while speakers change | UNKNOWN | |
-| Remove a speaker; original playback continues | IMPLEMENTED BUT UNTESTED | |
-| Per-speaker volume | IMPLEMENTED BUT UNTESTED | |
-| No persistent unwanted group state after disconnect | UNKNOWN | |
+| PIN appears on HomeView via HAP pair-setup with `X-Apple-Client-Name` | VALIDATED | PIN shown on screen on every `begin()`; pairing completed on attempt 5 |
+| Pairing completes; credentials accepted on reconnect | VALIDATED | Multiple later connects succeeded with stored credentials |
+| MRP-over-AirPlay tunnel opens with `MrpTunnel.Force` | VALIDATED | Device info, features, Now Playing and group state all readable |
+| `OutputDevices` / `SetOutputDevices` Available | VALIDATED | Both reported Available on firmware 27.2.2 |
+| Read current group membership | VALIDATED | `[Living Room]` before, `[Living Room, Bedroom 1]` after add |
+| Add a speaker to a HomeView-owned (Safari) session | **VALIDATED** | **The core PT-002 question: YES.** Bedroom 1 joined the native group of a Safari-originated A2D2 session |
+| Added speaker audibly reproduces the stream | VALIDATED | Brett confirmed Bedroom 1 audio |
+| Synchronized playback across speakers | VALIDATED | Brett confirmed sync walking between rooms |
+| Now Playing preserved while speakers change | VALIDATED | Brett accessed Now Playing with native multiroom control on the HomeView; Living Room playback never interrupted |
+| Remove a speaker; original playback continues | VALIDATED | Bedroom 1 went silent; HomeView kept playing |
+| No persistent unwanted group state after disconnect | VALIDATED | AirPlay menu showed only Living Room selected afterwards |
+| Per-speaker volume | **FAILED (POC bug)** | `set_volume` rejected: the grouped `OutputDevice.identifier` for Bedroom 1 did not match its mDNS `psi` id (`20D3DC15-…`); identifier mapping needs fixing before volume control works |
 
-## C. Live test log
+### Additional findings
 
-*(empty — live testing requires explicit approval; see README "Live test
-procedure". Record each step A–J here with VALIDATED / FAILED and evidence.)*
+- The Safari session is visible over MediaRemote: media type Video, title
+  `192.168.4.33`, device state Playing with a live position — a potential
+  future Now Playing/timing read channel.
+- `pyatv 0.18.0` is incompatible with `srptools 2.0.0` (keyword-only
+  `private`); pairing fails with a `TypeError`. Pinned `srptools<2.0`.
+- One transient `no AirPlay device answered` scan miss occurred while the
+  HomeView was playing; an immediate retry succeeded.
+- Two earlier pairing attempts failed for PC-local reasons (a PowerShell
+  `Set-Content` parameter-binding mistake wrote the PIN handoff file to the
+  wrong path — fixed by using `[IO.File]::WriteAllText`; and the srptools
+  2.0 bug), not because of the HomeView.
+
+## C. Live test log (2026-12-11, Brett + PT-002 CLI from the PC)
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| A — A2D2 in Safari on HomeView | VALIDATED | Brett confirmed audio |
+| B — Now Playing on HomeView | VALIDATED | Brett confirmed |
+| C — Controller connects, features Available | VALIDATED | `status`: OutputDevices/SetOutputDevices Available |
+| D — Speakers discovered | VALIDATED | 5 devices incl. HomeView (`psi` ids) |
+| E — `add --speaker "Bedroom 1" --yes` | VALIDATED | Membership `[Living Room]` → `[Living Room, Bedroom 1]` (one scan-miss retry) |
+| F2 — Second speaker audible | VALIDATED | Brett confirmed |
+| F3 — Synchronized | VALIDATED | Brett confirmed between rooms |
+| F4 — Now Playing correct | VALIDATED | Brett reached Now Playing with native multiroom control |
+| F5 — Original HomeView continues | VALIDATED | Brett confirmed |
+| (extra) per-speaker volume | FAILED | Identifier mismatch; see §B |
+| G — `remove --speaker "Bedroom 1" --yes` | VALIDATED | Membership back to `[Living Room]` |
+| H — Bedroom silent, HomeView continues | VALIDATED | Brett confirmed |
+| I — Controller disconnects | VALIDATED | Each CLI command disconnects on completion |
+| J — No leftover group state | VALIDATED | Brett confirmed AirPlay menu shows only Living Room |
 
 ## D. Success criteria status
 
 Per PT-002, the experiment succeeds only if 1–8 all hold:
 
-1. Green authenticates with HomeView — UNTESTED
-2. Green reads available AirPlay outputs — UNTESTED (scan logic VALIDATED locally)
-3. Green adds a second speaker — UNTESTED
-4. Second speaker audibly reproduces the stream — UNTESTED
-5. Playback remains synchronized — UNTESTED
-6. The speaker can be removed — UNTESTED
-7. The original HomeView continues playing — UNTESTED
-8. Existing playback architecture remains intact — VALIDATED so far (nothing
-   outside this directory and the PLAN.md session log was changed; no HA
-   changes made)
+1. Green authenticates with HomeView — **MET** (from the PC; HA Green install itself still untested)
+2. Green reads available AirPlay outputs — **MET**
+3. Green adds a second speaker — **MET**
+4. Second speaker audibly reproduces the stream — **MET**
+5. Playback remains synchronized — **MET** (Brett's ears; no instrumented measurement)
+6. The speaker can be removed — **MET**
+7. The original HomeView continues playing — **MET**
+8. Existing playback architecture remains intact — **MET** (nothing on HA Green or the proxy/MA/Listener/OwnTone paths was touched)
+
+**PT-002 outcome: SUCCESS.** Native synchronized multiroom playback of a
+HomeView-owned session was controlled from an external authenticated
+MediaRemote connection, without OwnTone, an iPhone or a Mac. Caveats: the
+controller ran on the PC, not on HA Green itself; per-speaker volume has a
+known identifier bug; and starting the Safari session still requires manual
+action on the HomeView (Brett wants this step eliminated — out of PT-002
+scope, relevant to PT-003).

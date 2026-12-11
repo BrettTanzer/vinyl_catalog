@@ -4,15 +4,23 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from grouping_poc import config  # noqa: E402
 
+# A machine-local, gitignored local/config.json may exist on dev machines;
+# tests must not depend on it.
+_NO_CONFIG_FILE = mock.patch.object(
+    config, "CONFIG_FILE", Path(tempfile.gettempdir()) / "pt002-nonexistent-config.json"
+)
+
 
 class LoadConfigTests(unittest.TestCase):
     def test_defaults_without_env_or_file(self):
-        cfg = config.load_config(environ={})
+        with _NO_CONFIG_FILE:
+            cfg = config.load_config(environ={})
         self.assertIsNone(cfg.address)
         self.assertEqual(cfg.client_name, config.DEFAULT_CLIENT_NAME)
         self.assertEqual(cfg.credentials_file, config.DEFAULT_CREDENTIALS_FILE)
@@ -31,7 +39,8 @@ class LoadConfigTests(unittest.TestCase):
 
     def test_no_hardcoded_homeview_address(self):
         """The HomeView address must come from configuration, never a default."""
-        cfg = config.load_config(environ={})
+        with _NO_CONFIG_FILE:
+            cfg = config.load_config(environ={})
         self.assertIsNone(cfg.address)
 
 

@@ -2,3 +2,6 @@
 # Do NOT add this to src/requirements.txt or any production manifest.
 # Home Assistant already ships pyatv; this is for the standalone PC/Green CLI.
 pyatv>=0.18.0
+# pyatv 0.18.0 passes SRPClientSession's private key positionally; srptools
+# 2.0.0 made it keyword-only, which breaks pairing (verified live 2026-12-11).
+srptools>=0.2.0,<2.0
