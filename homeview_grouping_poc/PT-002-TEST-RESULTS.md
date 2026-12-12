@@ -135,7 +135,43 @@ plausible route to Safari-free multiroom is sending **buffered AirPlay 2
 audio** to the HomeView so it leads the group as a receiver (the iPhone
 audio model) — a real audio-sender experiment, out of PT-002 scope.
 
-## F. Success criteria status
+## F. PT-002d/e: multiroom resolution (2026-12-11 evening)
+
+**PT-002d** — grouping an incoming Music Assistant (RAOP) session on the
+HomeView via MediaRemote: **FAILED** the same way as PT-002b/c. The add was
+honored but the MA session died and the group collapsed. Conclusion extended:
+the HomeView tears down *any* third-party-fed session (AVPlayer queue or
+incoming RAOP) on an output-route change; only native-player sessions
+(Music/iPhone/Safari) survive grouping.
+
+**PT-002e — Music Assistant's own sync group: SUCCESS.**
+
+| Step | Evidence |
+| --- | --- |
+| `media_player.join` targeting `media_player.living_room_homeview` with `group_members: [media_player.living_room_living_room_2_2]` (Bedroom 1) | Performed via HA Developer Tools; accepted |
+| Brett started the turntable stream in MA to the HomeView player | Playback began |
+| **Both rooms audible and "yes - perfectly" synchronized** | Brett verified, walking between rooms |
+
+MA performs its own AirPlay 2 clock-synced fan-out (it owns UDP 319/320 —
+the PTP conflict PT-001 observed with OwnTone). PT-001 had dismissed "merely
+Music Assistant grouping" on native-picker UX grounds without a listening
+test; automation makes the picker irrelevant.
+
+**Resulting architecture for synchronized multiroom from Green (no new
+components):**
+
+```text
+turntable boolean ─► automation ─► media_player.join (MA players)
+                                 ─► MA plays proxy stream to the group
+A2D2 ─► Turntable Metadata Proxy ─► Music Assistant ─► synced AirPlay 2 ─► HomeView + HomePods
+```
+
+Open items: recreate the deleted `script.turntable` to join + play;
+objective sync listening over longer sessions; MA UI did not visibly show
+the group even while synced output was audible (reported state vs audio,
+note the project rule).
+
+## G. Success criteria status
 
 Per PT-002, the experiment succeeds only if 1–8 all hold:
 
