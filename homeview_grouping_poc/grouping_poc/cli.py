@@ -22,7 +22,7 @@ from . import config
 
 _LOGGER = logging.getLogger("grouping_poc")
 
-MUTATING_COMMANDS = {"add", "remove", "volume"}
+MUTATING_COMMANDS = {"add", "remove", "volume", "play"}
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -58,6 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     volume.add_argument("--level", required=True, type=float, help="0.0 to 1.0")
     volume.add_argument("--yes", action="store_true", help="actually perform the change")
 
+    play = sub.add_parser(
+        "play",
+        help="PT-002b: start a HomeView-owned session playing a stream URL (no Safari)",
+    )
+    play.add_argument("--url", help="stream URL (or set PT002_STREAM_URL / config stream_url)")
+    play.add_argument("--title", default="Turntable", help="title shown in Now Playing")
+    play.add_argument("--yes", action="store_true", help="actually start playback")
+
     return parser
 
 
@@ -66,6 +74,8 @@ def _describe_mutation(args: argparse.Namespace) -> str:
         return f"add speaker {args.speaker!r} to the HomeView's AirPlay group"
     if args.command == "remove":
         return f"remove speaker {args.speaker!r} from the HomeView's AirPlay group"
+    if args.command == "play":
+        return "start a HomeView-owned playback session for the configured stream URL"
     return f"set volume of {args.speaker!r} to {args.level:.2f}"
 
 
@@ -211,6 +221,90 @@ async def _mutate(args, cfg) -> int:
     return EXIT_OK
 
 
+async def _cmd_play(args, cfg) -> int:
+    """PT-002b: queue the stream on the HomeView itself (HomeView-owned session)."""
+    from pyatv.const import Protocol
+
+    from . import avsession, controller
+
+    loop = asyncio.get_running_loop()
+    address = _require_address(cfg, args)
+    credentials = _require_credentials(cfg)
+    url = args.url or cfg.stream_url
+    if not url:
+        raise SystemExit(
+            "No stream URL configured. Pass --url, set "
+            f"{config.ENV_STREAM_URL}, or put 'stream_url' in local/config.json."
+        )
+
+    confs = await controller.scan_airplay(loop, address=address)
+    conf = next((c for c in confs if c.get_service(Protocol.AirPlay)), None)
+    if conf is None:
+        raise SystemExit(f"no AirPlay device answered at {address}")
+    service = conf.get_service(Protocol.AirPlay)
+    props = service.properties
+    receiver_id = (props.get("psi") or props.get("pi") or "").upper()
+    if not receiver_id:
+        raise SystemExit("HomeView did not advertise an AirPlay group id")
+    existing_gid = props.get("gid")
+
+    session = avsession.HomeViewAVSession(
+        address=address,
+        port=service.port or 7000,
+        credentials=credentials,
+        receiver_id=receiver_id,
+        receiver_name=conf.name,
+        receiver_model=props.get("model") or "HomeAccessory17,1",
+        client_name=cfg.client_name,
+        on_event=_make_event_printer(state := {"downgraded": False}),
+        group_uuid=existing_gid,
+    )
+    if existing_gid:
+        print(f"Joining existing AirPlay group context {existing_gid}.", flush=True)
+    stopping = asyncio.Event()
+    try:
+        await session.start()
+        print(f"Session established with {conf.name}.", flush=True)
+        await session.play(url, title=args.title)
+        print(f"Queued {url} for playback on the HomeView.", flush=True)
+        print("Session stays open; stop this process to end playback.", flush=True)
+        ticks = 0
+        while session.is_open and not stopping.is_set():
+            await asyncio.sleep(2)
+            ticks += 1
+            if state["downgraded"]:
+                state["downgraded"] = False
+                # PT-002b finding: adding a speaker downgrades the session
+                # (handleSessionDowngrade reason 5) and audio stops. Try to
+                # resume on the same session while the group is still formed.
+                print("Downgrade detected; re-queueing playback...", flush=True)
+                try:
+                    await session.play(url, title=args.title)
+                except Exception as err:
+                    print(f"Re-queue failed: {err}", flush=True)
+                    break
+            elif ticks % 5 == 0 and session.is_open:
+                try:
+                    await session.request_playback_info()
+                except Exception:
+                    break
+        print("Session closed.", flush=True)
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await session.stop()
+    return EXIT_OK
+
+
+def _make_event_printer(state):
+    def on_event(message):
+        print(f"EVENT: {message}", flush=True)
+        if message.get("type") == "handleSessionDowngrade":
+            state["downgraded"] = True
+
+    return on_event
+
+
 _HANDLERS = {
     "scan": _cmd_scan,
     "pair": _cmd_pair,
@@ -218,6 +312,7 @@ _HANDLERS = {
     "add": _mutate,
     "remove": _mutate,
     "volume": _mutate,
+    "play": _cmd_play,
 }
 
 

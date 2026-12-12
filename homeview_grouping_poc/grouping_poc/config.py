@@ -23,6 +23,7 @@ ENV_ADDRESS = "PT002_HOMEVIEW_ADDRESS"
 ENV_CLIENT_NAME = "PT002_CLIENT_NAME"
 ENV_CREDENTIALS = "PT002_CREDENTIALS"
 ENV_CREDENTIALS_FILE = "PT002_CREDENTIALS_FILE"
+ENV_STREAM_URL = "PT002_STREAM_URL"
 
 # Shown on the HomeView pairing screen and in its paired-devices list.
 DEFAULT_CLIENT_NAME = "HA Green PT-002"
@@ -35,6 +36,7 @@ class PocConfig:
     address: Optional[str]
     client_name: str
     credentials_file: Path
+    stream_url: Optional[str] = None
 
 
 def _read_config_file() -> dict:
@@ -66,6 +68,7 @@ def load_config(environ: Optional[dict] = None) -> PocConfig:
         address=address,
         client_name=str(client_name),
         credentials_file=credentials_file,
+        stream_url=env.get(ENV_STREAM_URL) or file_cfg.get("stream_url") or None,
     )
 
 

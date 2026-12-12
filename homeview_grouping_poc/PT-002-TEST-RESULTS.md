@@ -83,7 +83,41 @@ Mocked tests establish API compatibility and safety behavior only. They do
 | I — Controller disconnects | VALIDATED | Each CLI command disconnects on completion |
 | J — No leftover group state | VALIDATED | Brett confirmed AirPlay menu shows only Living Room |
 
-## D. Success criteria status
+**PT-002b outcome (same evening): PARTIAL.** The `play` command eliminates
+the Safari step for single-room playback, but a third-party AVPlayer-queue
+session does not fan audio out to added group members. See §E.
+
+## D. PT-002b: controller-initiated session (no Safari), 2026-12-11 evening
+
+Goal: eliminate the manual Safari step by having the controller queue the
+A2D2 stream on the HomeView itself (AVPlayer-queue flow adapted from
+ha-homeview `video.py`; `grouping_poc/avsession.py`, CLI `play`).
+
+| Result | Status | Evidence |
+| --- | --- | --- |
+| Controller starts a HomeView-owned session playing the A2D2 stream; audible; screen shows our "Turntable" title | **VALIDATED** | `insertPlayQueueItem` + `setRate 1.0`; events: `readyToPlay`, `playbackState playing`, position advancing; Brett confirmed audio and screen |
+| Raw A2D2 audio stream URL is AVPlayer-compatible | VALIDATED | 48 kHz buffers in `loadedTimeRanges`; endless stream, duration flag invalid as expected |
+| Live position/state readable from the session | VALIDATED | periodic `playbackInfo` responses |
+| Adding a speaker to this session keeps audio playing | **FAILED** | `handleSessionDowngrade` reasonCode 5 arrives on group change; ALL audio stops (reproduced twice) |
+| Re-queue on the downgraded session recovers audio | FAILED | commands accepted but no playback; both rooms silent |
+| "Group first, then play" | FAILED | starting a new AV session resets the formed group to the leader only |
+| Joining the receiver's existing mDNS `gid` as `groupUUID` preserves the formed group and fans out audio | FAILED (partial) | group membership stayed `[Living Room, Bedroom 1]` and no downgrade occurred, but Bedroom 1 stayed silent; HomeView audible |
+
+### PT-002b conclusions
+
+- HomeView fans group audio out only for sessions its **native player
+  coordinates** (Music app, iPhone AirPlay, Safari). A third-party
+  AVPlayer-queue session is downgraded (reason 5) on any group change and
+  never routes audio to members.
+- Single-room, Safari-free start **works today** via `play`; multiroom via
+  the native picker still requires a natively-originated session (Safari),
+  as validated in PT-002.
+- Most promising next mechanism: issue the output-device/route change
+  through the **session's own MediaRemote data channel** (as an iPhone does
+  for its own session), rather than the separate paired MRP connection —
+  unimplemented, needs protocol study.
+
+## E. Success criteria status
 
 Per PT-002, the experiment succeeds only if 1–8 all hold:
 

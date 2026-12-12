@@ -90,7 +90,17 @@ python -m grouping_poc add --speaker "<name>"            # DRY RUN only
 python -m grouping_poc add --speaker "<name>" --yes      # performs the change
 python -m grouping_poc remove --speaker "<name>" --yes
 python -m grouping_poc volume --speaker "<name>" --level 0.2 --yes
+python -m grouping_poc play --url http://192.168.4.33:8001/listen --yes   # PT-002b
 ```
+
+`play` starts a HomeView-owned AVPlayer-queue session that fetches the URL
+itself (no Safari needed; `grouping_poc/avsession.py`, adapted from
+ha-homeview's `video.py`). The process stays attached while the session is
+open; stopping it ends playback. **PT-002b finding:** this works for
+single-room playback with Now Playing, but adding a speaker downgrades the
+session (`handleSessionDowngrade` reason 5) and stops all audio — native
+multiroom fan-out only happens for sessions the HomeView's own player
+coordinates (Music, iPhone AirPlay, Safari). See `PT-002-TEST-RESULTS.md` §D.
 
 Safety model:
 
