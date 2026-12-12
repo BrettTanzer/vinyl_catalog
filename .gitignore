@@ -14,3 +14,5 @@ __pycache__/
 *.sqlite3-journal
 *.env
 .env
+/homeview_grouping_poc/
+/owntone_poc/

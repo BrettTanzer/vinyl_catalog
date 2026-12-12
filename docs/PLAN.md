@@ -88,6 +88,7 @@ Details: homeview_grouping_poc/README.md and PT-002-TEST-RESULTS.md
 - Deferred: local DNS/AdGuard, chrome-free HomeView, native app, multiroom, large-scale NFC
 
 ## Good ideas not yet implemented
+- **Future HomeView pairing identity:** Brett wants the controller name shown when pairing with HomeView (currently "Home Assistant", as reported by Brett) to become **MoxyAI Turntable Assistant**. This is a future pairing-identity/re-pairing task, not authorization to rename HA, repositories, devices, or existing credentials during consolidation. Locate the actual pairing-name setting and plan a reversible migration before making changes.
 - **Cover-photo-assisted album identification:** Let the user photograph or select an album cover, use local OCR/barcode recognition and optionally evaluate image-web matching to suggest a Discogs Master, then require confirmation. A cover image is for album-level identification, not reliable pressing selection. Before building a bulk workflow, test a representative set of the user's collection and measure correct-master matches, manual corrections, cost, and privacy implications of any third-party image service.
 - **One Catalog across multiple HA Greens:** Brett wants one shared Catalog across all physical home locations, excluding On Loan. A possible approach is a single authoritative Catalog accessed over an encrypted private network, with separate playback selections per home. The current local-only connection and singleton selection do not implement this; do not share the SQLite file directly between hosts.
 
