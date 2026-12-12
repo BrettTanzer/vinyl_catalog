@@ -243,6 +243,10 @@ async def _cmd_play(args, cfg) -> int:
         raise SystemExit(f"no AirPlay device answered at {address}")
     service = conf.get_service(Protocol.AirPlay)
     props = service.properties
+
+    # Speakers for in-session group commands (see command file below).
+    all_confs = await controller.scan_airplay(loop)
+    speakers = controller.speakers_from_confs(all_confs)
     receiver_id = (props.get("psi") or props.get("pi") or "").upper()
     if not receiver_id:
         raise SystemExit("HomeView did not advertise an AirPlay group id")
@@ -268,10 +272,25 @@ async def _cmd_play(args, cfg) -> int:
         await session.play(url, title=args.title)
         print(f"Queued {url} for playback on the HomeView.", flush=True)
         print("Session stays open; stop this process to end playback.", flush=True)
+        cmd_file = config.LOCAL_DIR / "session_cmd.txt"
+        print(
+            f"In-session group commands: write 'add <speaker>' or 'remove <speaker>' to {cmd_file}",
+            flush=True,
+        )
         ticks = 0
         while session.is_open and not stopping.is_set():
             await asyncio.sleep(2)
             ticks += 1
+            if cmd_file.is_file():
+                try:
+                    line = cmd_file.read_text(encoding="utf-8").strip()
+                finally:
+                    try:
+                        cmd_file.unlink()
+                    except OSError:
+                        pass
+                if line:
+                    _session_command(session, speakers, line)
             if state["downgraded"]:
                 state["downgraded"] = False
                 # PT-002b finding: adding a speaker downgrades the session
@@ -294,6 +313,34 @@ async def _cmd_play(args, cfg) -> int:
     finally:
         await session.stop()
     return EXIT_OK
+
+
+def _session_command(session, speakers, line: str) -> None:
+    """Run one in-session MediaRemote group command from the command file.
+
+    These ride the play session's own MediaRemote data channel (the PT-002c
+    hypothesis), not the separate paired connection.
+    """
+    from . import controller
+
+    parts = line.split(None, 1)
+    action = parts[0].lower() if parts else ""
+    if action not in ("add", "remove") or len(parts) < 2:
+        print(f"CMD ignored (use 'add <speaker>' or 'remove <speaker>'): {line!r}", flush=True)
+        return
+    try:
+        target = controller.resolve_speaker(speakers, parts[1])
+    except controller.SpeakerNotFound as err:
+        print(f"CMD failed: {err}", flush=True)
+        return
+    try:
+        if action == "add":
+            session.add_group_devices(target.output_id)
+        else:
+            session.remove_group_devices(target.output_id)
+        print(f"CMD sent over session channel: {action} {target.name} ({target.output_id})", flush=True)
+    except Exception as err:
+        print(f"CMD failed: {err}", flush=True)
 
 
 def _make_event_printer(state):

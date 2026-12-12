@@ -112,12 +112,30 @@ ha-homeview `video.py`; `grouping_poc/avsession.py`, CLI `play`).
 - Single-room, Safari-free start **works today** via `play`; multiroom via
   the native picker still requires a natively-originated session (Safari),
   as validated in PT-002.
-- Most promising next mechanism: issue the output-device/route change
-  through the **session's own MediaRemote data channel** (as an iPhone does
-  for its own session), rather than the separate paired MRP connection —
-  unimplemented, needs protocol study.
 
-## E. Success criteria status
+## E. PT-002c: route change over the session's own MediaRemote channel
+
+Hypothesis: the downgrade happens because the group change came from the
+separate paired connection; an iPhone changes outputs through its own
+session. Implemented `HomeViewAVSession.add/remove_group_devices` — the same
+`ModifyOutputContextRequest` (`SharedAudioPresentation`) pyatv sends, but
+pushed through the play session's own MediaRemote data channel, triggered by
+a command file while `play` runs.
+
+| Result | Status | Evidence |
+| --- | --- | --- |
+| Command accepted and group modified | VALIDATED | after the in-session add, paired-connection status showed `[Living Room, Bedroom 1]` |
+| Session survives the route change | **FAILED** | `handleSessionDowngrade` reasonCode 5 arrived immediately; both rooms silent (Brett-verified); re-queue did not recover |
+| HomeView replies on the session's MediaRemote channel | Not observed | zero inbound protobufs during the whole session |
+
+**PT-002c conclusion:** the downgrade is not channel-dependent. HomeView
+honors the output-context change but demotes a third-party AVPlayer-queue
+session on *any* output-route change. Hypothesis rejected; the remaining
+plausible route to Safari-free multiroom is sending **buffered AirPlay 2
+audio** to the HomeView so it leads the group as a receiver (the iPhone
+audio model) — a real audio-sender experiment, out of PT-002 scope.
+
+## F. Success criteria status
 
 Per PT-002, the experiment succeeds only if 1–8 all hold:
 

@@ -162,11 +162,21 @@ class _EventChannel(BaseEventChannel):
 class _DataListener(DataStreamListener):
     """Keep the MediaRemote data channel open and notice when it closes."""
 
-    def __init__(self, on_lost: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        on_lost: Callable[[], None],
+        on_protobuf: Optional[Callable[[Any], None]] = None,
+    ) -> None:
         self._on_lost = on_lost
+        self._on_protobuf = on_protobuf
 
     def handle_protobuf(self, message: Any) -> None:
-        """Playback status comes from the event channel instead."""
+        """Forward MediaRemote messages for diagnostics."""
+        if self._on_protobuf is not None:
+            try:
+                self._on_protobuf(message)
+            except Exception:
+                _LOGGER.exception("Error handling MediaRemote message")
 
     def handle_connection_lost(self, exc: Optional[Exception]) -> None:
         """The HomeView closed the session."""
@@ -212,6 +222,7 @@ class HomeViewAVSession:
         self._connection: Optional[HttpConnection] = None
         self._rtsp: Optional[RtspSession] = None
         self._stream_id: Optional[int] = None
+        self._data: Optional[DataStreamChannel] = None
         self._transports: list = []
         self._keep_alive_task: Optional[asyncio.Task] = None
         self._message_id = 0
@@ -375,8 +386,9 @@ class HomeViewAVSession:
             DATASTREAM_OUTPUT_INFO,
             DATASTREAM_INPUT_INFO,
         )
-        data.listener = _DataListener(self._handle_lost)
+        data.listener = _DataListener(self._handle_lost, self._handle_mrp)
         self._transports.append(transport)
+        self._data = data
         info = InfoSettings(name=self._client_name, os_build=SENDER_BUILD)
         data.send_protobuf(
             mrp_messages.device_information(info, str(uuid.uuid4()).upper())
@@ -464,6 +476,46 @@ class HomeViewAVSession:
     def _handle_event(self, message: Dict[str, Any]) -> None:
         if self._on_event is not None:
             self._on_event(message)
+
+    def _handle_mrp(self, message: Any) -> None:
+        """Surface MediaRemote channel messages as events for diagnostics."""
+        if self._on_event is None:
+            return
+        try:
+            from pyatv.protocols.mrp import protobuf as mrp_protobuf
+
+            name = mrp_protobuf.ProtocolMessage.Type.Name(message.type)
+            event: Dict[str, Any] = {"type": "mrpMessage", "name": name}
+            if message.type in (
+                mrp_protobuf.DEVICE_INFO_MESSAGE,
+                mrp_protobuf.DEVICE_INFO_UPDATE_MESSAGE,
+            ):
+                inner = mrp_protobuf.extract_inner(message)
+                event["groupedDevices"] = [
+                    {"name": d.name, "deviceUID": d.deviceUID}
+                    for d in inner.groupedDevices
+                ]
+        except Exception:
+            event = {"type": "mrpMessage", "name": "undecodable"}
+        self._on_event(event)
+
+    # MediaRemote output-device control over this session's own data channel.
+    # PT-002b showed changes made through the separate paired MRP connection
+    # downgrade this session; an iPhone sends them through its own session.
+
+    def send_mrp(self, message: Any) -> None:
+        """Send a raw MediaRemote protobuf on the session data channel."""
+        if self._data is None:
+            raise ConnectionError("MediaRemote data channel is not open")
+        self._data.send_protobuf(message)
+
+    def add_group_devices(self, *device_ids: str) -> None:
+        """Ask the session to add AirPlay output devices (by group id)."""
+        self.send_mrp(mrp_messages.add_output_devices(*device_ids))
+
+    def remove_group_devices(self, *device_ids: str) -> None:
+        """Ask the session to remove AirPlay output devices (by group id)."""
+        self.send_mrp(mrp_messages.remove_output_devices(*device_ids))
 
     async def play(
         self, url: str, position: float = 0.0, title: Optional[str] = None
@@ -571,3 +623,4 @@ class HomeViewAVSession:
             self._connection = None
         self._rtsp = None
         self._stream_id = None
+        self._data = None
