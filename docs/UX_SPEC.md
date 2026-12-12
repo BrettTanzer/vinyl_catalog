@@ -207,6 +207,11 @@ Listener observes incoming audio, not what the buffered speaker is playing.
 Do not treat the end-to-end test as passed or merge this timing behavior
 to `main` as complete.
 
+On 2026-12-12 Brett separately approved consolidating the existing code onto
+`main` with the experimental/source-state features default off and these
+limitations explicit. That repository checkpoint does not pass the failed
+speaker-timing test or authorize enabling automatic pause.
+
 Revised requested behavior (not implemented):
 - Keep incoming source activity separate from speaker/output activity.
 - Align the end-of-side announcement and Listening cover to runout reaching
