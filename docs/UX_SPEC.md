@@ -11,9 +11,11 @@ widget catalog behavior.
 1. **Native (HomeView widget catalog / built-in Home app)** — primary,
    iPhone-free. HomeKit-bridged HA switches render as native on/off
    widgets (confirmed on Brett's HomeView). Carries all *controls*.
-2. **Rich dashboard (built-in Safari)** — the album player: artwork,
-   track, states, progress-approximate, per-room volume. (M1b, pending.)
-3. **Native Now Playing** — unchanged; populated by the MA AirPlay session.
+2. **Native Now Playing** — primary display, populated by the MA AirPlay
+   session. Whether the Turntable widget automatically opens it is
+   unverified.
+3. **Rich dashboard (built-in Safari)** — optional, not required for
+   playback or the primary UX.
 4. **WidgetKit from a paired iPhone** — enrichment only. Apple docs
    confirm third-party HomeView widgets come from the paired iPhone and
    require it recently unlocked on the same network — fails the
@@ -31,6 +33,196 @@ The Bedroom state template is configured to check the HomeView player's
 group membership. Its attribute/key and reported state have not been
 validated against live HA state. "All Rooms" is deferred: with one
 non-default room today, it duplicates the Bedroom switch.
+
+On 2026-12-11 Brett confirmed that all three widgets were visible and
+added them to the HomeView dashboard. Playback and group behavior remain
+untested. The Turntable start automation was corrected to call the
+registered `script.turntable_2` action; its entity is named
+`script.turntable`. The corrected action has not been playback-tested.
+
+## Room media-player comparison
+
+The existing HomeKit Bridge was configured to include the normal
+Living Room HomeView media player alongside the three controls. Brett
+reported that tapping the HomeView widget opened the Home app rather than
+showing playback controls. He also found no Music widgets in the widget
+catalog. Neither observation establishes playback-control behavior.
+
+HA's template media-player helper offers a receiver device class and
+configurable volume actions. A receiver must be exposed as a separate
+HomeKit accessory. HA 2026.11.2's receiver implementation also exposes
+power and mute controls; these must be mapped safely for the Bedroom
+pair, not just volume. Both Bedroom entities reported idle, with
+slightly different volume levels. Whether a command to one changes
+the other has not been tested. No receiver helper or accessory was
+created, and no volume or playback commands were issued during this
+investigation. Verify pair behavior when listening tests are permitted
+before configuring and exposing a receiver.
+
+## Runout announcement
+
+The installed HA automation `automation.turntable_turn_the_side_announcement`
+(configuration id `turntable_runout_announcement`) watches the title sensor's
+`runout_status` attribute changing to `candidate`. It calls
+`music_assistant.play_announcement` on `media_player.living_room_homeview`:
+`message: "Turn the side"`, `tts_entity_id: tts.google_translate_en_com`,
+`use_pre_announce: false`. There is no volume override or playback-stop action.
+
+The automation requires the turntable switch on, the pause latch off and the
+HomeView player reporting playing. It ignores startup/unavailable state and
+an already-present candidate, and runs in single mode. It is not a repeating
+reminder. Music Assistant may route announcements to grouped speakers.
+
+On 2026-12-12, Brett heard the approved manual test announcement. No music
+was playing, despite HA reporting the stream playing, so audible resumption
+was not tested. The next natural runout-triggered announcement remains to be
+observed. The Listener's existing runout event is unchanged.
+
+## Metadata
+
+The existing proxy reads HA artist, album and artwork input helpers. Its
+metadata endpoint reports those values, and artwork was confirmed on
+HomeView in an earlier test. An artwork-only change may not refresh in
+Music Assistant.
+
+The Listener's MQTT artist, title and artwork sensors are now available
+in HA. When recognition conflicts with the selected Catalog record, the
+recognized track retains the selected album artwork.
+
+The local HA Listener publishes recognition timestamps and selected-copy
+comparison snapshots in MQTT and on the title sensor. They do not prove
+the track is still playing or that the same copy remains selected.
+
+A deployed proxy reads the timestamped Listener title sensor in a
+background poll and sends the track title without certainty qualifiers through
+the existing ICY stream, keeping the selected artwork. When recognition
+is missing or unavailable it falls back to the existing album title. Existing
+album-helper reads remain synchronous; the Listener lookup does not run in
+the stream loop. In one live test, Brett confirmed the `Last identified`
+text appeared on HomeView. The artwork was wrong: the helper still held a
+different album's image and no Catalog copy was selected. Listener provided
+another image, but its correspondence to the physical record was not
+verified. Artwork refresh, stale retained MQTT messages and changes of
+selected album still need validation. In the same test, Brett chose to try
+Listener's suggested image for *The Divine Miss M*. The artwork helper and
+proxy endpoint changed, but MA still reported the old image after 12 seconds
+of playback. Brett confirmed HomeView retained the old image even after a
+stream restart. The live proxy's ICY metadata contained the new image URL,
+so the remaining failure is downstream of its emission; the precise cause
+is unverified. The album and artist helpers still contain the prior selection.
+No separate album field is guaranteed by this ICY path.
+
+On 2026-12-04, the previous proxy with MA 2.10.15 displayed an updated
+image after the ICY title was temporarily changed and restored. On
+2026-12-11, MA 2.10.16 also refreshed the image when the Listener restarted
+and its title fell back to the album; Brett confirmed it on HomeView. The
+published 2.10.16 ICY parser returns early when the cleaned title is
+unchanged. The current bridge uses the Listener title while a valid
+recognition is available, so changing the album helper alone will not change
+that ICY title. Automatic artwork-only refresh remains unresolved.
+
+### Source-state artwork (deployed 2026-12-12; receiver testing pending)
+
+| Condition | Artwork |
+| --- | --- |
+| Manually paused (`input_boolean.turntable_pause` on) | Static PNG copy of Brett's Paused GIF |
+| Quiet / waiting for music / runout, with manual pause off | Static PNG copy of Brett's Listening GIF |
+| Music playing, with manual pause off | Selected album cover |
+
+Manual pause takes priority over source activity; returning music must not
+clear the pause latch. A brief track separator should not flash the Listening
+cover. Runout uses the Listening cover and retains its separate state and
+turn-the-side announcement; a disconnected source is not ordinary waiting.
+
+The original GIFs are in `C:\Users\brettt\OneDrive\vinyl_listener`, outside
+the app repositories. Preserve them unchanged and store deployed personal
+artwork separately from replaceable app/container code. An earlier PNG copy
+exists in HA's authenticated media folder at `/media/paused-album-cover.png`;
+it is not the new GIF deployment. Both original GIFs were uploaded to HA
+My media (`/media/<original filename>`) and their SHA-256 checksums match
+the PC originals. They are stored as Home Assistant media, not standalone
+Music Assistant library items. With Brett's approval, first-frame PNG copies
+were created alongside the PC originals and uploaded to HA My media with
+matching filenames except for `.png`; the GIFs remain unchanged. On-device
+PNG SHA-256 checksums match the local copies.
+
+Implemented behavior:
+- The existing focused Listener publishes independent source activity
+  (`listening`, `music`, `quiet`, `runout`, `off`, `unavailable`) in its
+  retained MQTT payload and as a discovered source-state sensor.
+- The approved display quiet hold is five seconds; two seconds of returning
+  activity restore music. The 20-second position reset remains unchanged.
+- The proxy maps listening/quiet/runout to `Turntable - Listening`, manual
+  pause to `Turntable - Paused`, and music back to recognized/projected track
+  metadata and the selected cover. The status title change also gives MA an
+  ICY title transition to process, rather than an artwork-only change.
+- Source snapshots have a 10-second heartbeat and become stale after 30
+  seconds. Missing source/control access is not called quiet or needle-up.
+- The existing runout announcement remains enabled, with no second
+  announcement implementation. Heartbeats preserve its candidate attribute.
+
+Deployed requirements: the metadata app has read-only HA media access
+(`map: [media:ro]`) and the string option/schema key
+`status_artwork_base_url`, set to `http://192.168.4.37:8002`
+for this installation. The app validates it as an HTTP(S) origin. Leaving it
+blank preserves existing metadata behavior. Fixed proxy routes
+`/artwork/listening.png` and `/artwork/paused.png` read only the named PNGs
+from persistent `/media`; they do not expose arbitrary media files or HA
+credentials. The app manifest and matching Dockerfile are now also in the
+repository, rather than only on Green. The artwork origin remains an
+installation-specific option, not a hard-coded runtime URL.
+
+The hostname URL initially returned connection resets from HA and the
+shared browser; forced IPv4 and the numeric LAN URL returned HTTP 200 from
+HA. DNS on the PC lists both IPv4 and IPv6. The active artwork origin
+therefore uses the tested numeric IPv4 address, not the hostname. No DNS,
+network or receiver configuration was changed.
+
+Full suites pass locally. Both fixed routes returned the exact uploaded
+PNG bytes from the PC, and HA fetched Listening successfully over IPv4.
+HA reports source `listening`, and MA reports title `Listening` while Brett
+reports no audible music. This verifies metadata ingestion, not the
+physical receiver's displayed image. Receiver display remains unverified.
+The published MA 2.10.16 ICY parser accepts PNG/JPEG artwork URLs, not GIFs;
+the approved PNG copies are static, not animated. Paused-display refresh is
+especially unverified: MA may stop consuming ICY when paused. Do not resume
+or restart audio just to force a Paused cover. This change adds no buffer,
+transport command, or guaranteed paused receiver-artwork update. An existing
+MA image reference may retain the old hostname until the next real title
+transition; no artificial title toggle or playback restart was used to force
+an image refresh.
+
+#### End-to-end result and revised output timing
+
+Brett's 2026-12-12 test confirmed the projected Friends title was correct
+and that manual pause silenced playback, displayed the Paused cover, and
+resumed music afterward. MA and the proxy both reported the Paused PNG
+during that test; volume remained 0.54. Paused artwork refresh therefore
+worked in this installation for this test, rather than only in local tests.
+
+The natural runout announcement fired once, but Brett heard it and saw
+Listening before the speaker finished the song. **The source-to-display
+mapping above is deployed, but its output timing failed this test.** The
+Listener observes incoming audio, not what the buffered speaker is playing.
+Do not treat the end-to-end test as passed or merge this timing behavior
+to `main` as complete.
+
+Revised requested behavior (not implemented):
+- Keep incoming source activity separate from speaker/output activity.
+- Align the end-of-side announcement and Listening cover to runout reaching
+  the speaker's playback timeline, not merely the incoming-source event.
+- After five seconds of runout audio at the speaker, automatically pause
+  playback and display Paused. This adds an automatic Paused case to the
+  previously manual-only artwork rule.
+- Resume automatically on sustained next-side music only when the pause
+  was automatic. A deliberate manual pause remains latched.
+- Account for buffering and pause/resume; do not start a five-second timer
+  directly from the Listener event or hard-code an unmeasured delay.
+
+No receiver microphone or acoustic confirmation exists. Output-position
+reporting, a valid source-to-output mapping, and behavior across
+announcements/reconnects must be established before enabling automatic
+pause; HA's radio position alone has not established that mapping.
 
 ## Playback states
 
@@ -57,8 +249,8 @@ captures and Catalog permanent Audio References.
   the HA UI. No repository HA configuration snapshot exists. Validate
   playback, pause/resume, both Bedroom pair members, state reporting,
   and HomeView widget behavior before marking this milestone complete.
-- **M1b:** Lovelace Turntable dashboard (main widget from Listener MQTT +
-  Catalog; room tiles; approximate progress clearly marked).
+- **M1b:** Native Now Playing metadata from Catalog and Listener, plus a
+  native approach to room volume. A Lovelace/Safari dashboard is optional.
 - **M2:** Session Manager v1 (gate: Green storage check + capture/serve
   prototype).
 - **M3:** SIDE_COMPLETE + flip flow; Selected/Active/Queued; position
@@ -68,6 +260,7 @@ captures and Catalog permanent Audio References.
 ## Acceptance tests (M1a)
 
 1. HomeView widget catalog shows Turntable, Pause, Bedroom after placement
+   (confirmed by Brett; controls are not yet behavior-tested)
 2. Turntable ON → HomeView plays the turntable stream (no Safari, no iPhone)
 3. Bedroom ON → both bedroom HomePods join, synchronized; widget state
    reflects reality even when changed elsewhere (MA UI / dashboard)
