@@ -2,7 +2,8 @@
 
 Status: offline diagnostic prototype validated, 2026-12-12. No live
 instrumentation implemented, no Music Assistant (MA) patch installed, and
-no new playback test performed.
+no new playback test performed. Live preparation subsequently reached an
+access-permission blocker; see below.
 
 ## Finding
 
@@ -146,3 +147,31 @@ disables/removes the diagnostic taps; the proxy audio path remains unchanged.
 The tested local gap fixes are independent and still await push/deployment
 approval. Automatic Runout/waiting, reminders and output-timed artwork remain
 blocked until the evidence above exists.
+
+## Live access preflight: blocked, no runtime changes
+
+Brett approved proceeding and permitted a playback interruption if necessary.
+The installed MA app reports version 2.10.16, started, protected, with
+`full_access: false` and `docker_api: false`. The existing browser Terminal is
+the standard `core_ssh` app, not a host shell; no Docker command was found there.
+It is the only installed SSH app. A non-interactive SSH check on the documented
+host developer port 22222 returned connection refused. No host keys were
+accepted or protection settings changed.
+
+Brett then explicitly approved checking the supported host-SSH key-management
+API and temporary key access if available, with a stop on unavailable/denied
+access. Supervisor reports 2026.12.2, healthy and supported, but
+`GET /os/ssh/authorized_keys` from Terminal returned HTTP 403. The
+[Supervisor API documentation](https://contributors.home-assistant.io/apps/supervisor-api/#never-from-an-app)
+limits this endpoint to Home Assistant Core, excluding app tokens. This is
+an access boundary, not evidence that the endpoint itself is absent. No
+alternate identity, privilege change or key-installation attempt followed.
+
+No keys were generated or installed. No MA/Listener/proxy restart, playback
+control, configuration change or instrumentation deployment occurred.
+HomeView remained reported playing at volume 0.54, manual pause off. Its title
+changed from Am I Blue to Listening during the read-only checks; this does not
+establish acoustic content or a diagnostic-triggered state change.
+The named temporary API-response file was removed. Next requires an explicitly
+approved administrator/host access procedure outside the rejected app-token
+route, before inspecting or patching the installed MA source.
