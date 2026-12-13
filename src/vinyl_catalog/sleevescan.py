@@ -14,6 +14,7 @@ from .vision import GoogleVisionClient
 
 MAX_PHOTO_BYTES = 3_000_000
 logger = logging.getLogger("uvicorn.error")
+diagnostics = logging.getLogger("uvicorn.error.catalog_debug")
 _IGNORED_OCR_LINES = {
     "stereo",
     "mono",
@@ -277,7 +278,7 @@ def search_masters(
 def _search_master_summaries(
     discogs: DiscogsClient, query: str
 ) -> list[dict[str, Any]]:
-    response = discogs.search_masters(query)
+    response = discogs.search_masters(query, log_query=False)
     summaries = []
     for item in response["results"][:6]:
         if not isinstance(item, dict):
@@ -373,6 +374,10 @@ def photo_matches(
         seen_queries.add(key)
         unique_queries.append(query)
     queries = unique_queries
+    diagnostics.debug(
+        "Sleeve search stages: proposed=%d text=%d total=%d",
+        len(gemini_queries), len(text_queries), len(queries),
+    )
 
     masters: dict[int, dict[str, Any]] = {}
     evidence: dict[int, dict[str, Any]] = {}

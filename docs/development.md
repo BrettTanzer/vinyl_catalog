@@ -26,8 +26,9 @@ In Home Assistant, open Settings > Apps and select Vinyl Catalog or Vinyl
 Listener Local, then open the Log tab. Catalog's app logs include timestamps,
 Discogs search terms and result counts, Gemini identification attempts and
 failures, sleeve candidate IDs, and pressing-selection/refinement outcomes.
-Search terms can contain album, artist, barcode, catalog-number or text
-extracted from a sleeve; review logs before sharing them. Photos, credentials,
+Manual search terms can contain album, artist, barcode or catalog-number
+details; review logs before sharing them. Sleeve-derived search text is not
+logged. Photos, credentials,
 full provider responses and full sleeve text are not deliberately logged.
 Successful routine Listener selection polls are omitted from Catalog's access
 log; failed polls and other requests remain visible.
@@ -37,7 +38,18 @@ and gap-shadow diagnostics without a restart. Debug also retains audio samples
 in shared storage; turning it off does not remove previously retained samples.
 Basic Listener events and Catalog provider logs remain on. Repository defaults
 are off, but existing HA options or a retained MQTT switch command can keep
-diagnostics enabled. These changes require separate deployment approval.
+diagnostics enabled.
+
+Catalog has its own MQTT-discovered Debug Diagnostics switch, independent of
+Listener. Its `debug_mode` app option defaults to false. The app optionally
+discovers the MQTT service through Supervisor and retries if it is unavailable;
+normal Catalog operation does not require MQTT. Each installed app slug gets
+its own switch, so Catalog and Catalog Preview can be controlled separately.
+The broker retains switch commands across Catalog restarts; broker restart
+persistence depends on its configuration. Debug adds safe stage/count details,
+not transient sleeve text, photos, prompts, responses or credentials. Existing
+saved options or a retained switch command can override the fresh-install
+default. Deployment and enabling Preview diagnostics require separate approval.
 
 ## Experimental runout pause and resume
 

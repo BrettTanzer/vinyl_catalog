@@ -1,6 +1,7 @@
 import unittest
 import tempfile
 import json
+import logging
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -9,11 +10,38 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from vinyl_catalog.api import create_app
+from vinyl_catalog.discogs import DiscogsClient
 from vinyl_catalog.gemini import GeminiSleeveClient, GeminiUnavailableError
 from vinyl_catalog.sleevescan import photo_matches, search_masters
 
 
 class SleeveScanTests(unittest.TestCase):
+    def test_photo_search_never_logs_transient_text_even_in_debug(self):
+        client = DiscogsClient(
+            token="private-discogs-token",
+            opener=lambda request, timeout: BytesIO(b'{"results": []}'),
+        )
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "transient sleeve artist",
+            "album": "transient sleeve album",
+            "observed_text": "transient sleeve text",
+            "search_queries": ["transient provider search"],
+        }
+        diagnostic = logging.getLogger("uvicorn.error.catalog_debug")
+        previous_level = diagnostic.level
+        diagnostic.setLevel("DEBUG")
+        try:
+            with self.assertLogs("uvicorn.error", level="DEBUG") as captured:
+                photo_matches(Mock(), client, b"private-image-data", gemini)
+        finally:
+            diagnostic.setLevel(previous_level)
+        text = "\n".join(captured.output)
+        self.assertIn("Sleeve search stages", text)
+        self.assertNotIn("transient", text)
+        self.assertNotIn("private-image-data", text)
+        self.assertNotIn("private-discogs-token", text)
+
     def test_photo_logs_gemini_and_unverified_resolution_without_photo_or_raw_text(self):
         discogs = self._discogs()
         gemini = Mock(configured=True)
@@ -159,7 +187,7 @@ class SleeveScanTests(unittest.TestCase):
             "alternate_titles": [],
             "search_queries": [],
         }
-        discogs.search_masters.side_effect = lambda query: {
+        discogs.search_masters.side_effect = lambda query, **kwargs: {
             "results": (
                 [{"id": 88, "title": "Correct Artist - Correct Album"}]
                 if query in ("Correct Artist", "Correct Album")
@@ -413,7 +441,7 @@ class SleeveScanTests(unittest.TestCase):
             "alternate_titles": [],
             "search_queries": ["Test Artist Test Album"],
         }
-        discogs.search_masters.side_effect = lambda query: {
+        discogs.search_masters.side_effect = lambda query, **kwargs: {
             "results": (
                 [{"id": 88, "title": "Test Artist - Test Album"}]
                 if "Test Artist" in query
@@ -471,7 +499,7 @@ class SleeveScanTests(unittest.TestCase):
             "alternate_titles": [],
             "search_queries": ["Exact Artist Exact Album", "Broad Album"],
         }
-        discogs.search_masters.side_effect = lambda query: {
+        discogs.search_masters.side_effect = lambda query, **kwargs: {
             "results": (
                 [{"id": 88, "title": "Exact Artist - Exact Album"}]
                 if query == "Exact Artist Exact Album"

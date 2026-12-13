@@ -238,8 +238,13 @@ class DiscogsClient:
             "rate_limit": self._rate_limit_info(headers),
         }
 
-    def search_masters(self, query: str, *, per_page: int = 6) -> dict[str, Any]:
-        self._log_search({"q": query}, "master")
+    def search_masters(
+        self, query: str, *, per_page: int = 6, log_query: bool = True
+    ) -> dict[str, Any]:
+        if log_query:
+            self._log_search({"q": query}, "master")
+        else:
+            logger.info("Discogs master search requested from sleeve identification")
         payload, headers = self._request(
             "/database/search",
             {"type": "master", "q": query, "per_page": per_page},
@@ -261,8 +266,14 @@ class DiscogsClient:
         for key in allowed:
             if params.get(key):
                 text = " ".join(str(params[key]).split())
-                if self.token:
-                    text = text.replace(self.token, "[redacted]")
+                secrets = (
+                    self.token, os.environ.get("GEMINI_API_KEY"),
+                    os.environ.get("GOOGLE_VISION_API_KEY"),
+                    os.environ.get("VINYL_LISTENER_API_KEY"),
+                )
+                for secret in secrets:
+                    if secret:
+                        text = text.replace(secret, "[redacted]")
                 values[key] = text[:160]
         logger.info("Discogs %s search: %s", kind, values)
 

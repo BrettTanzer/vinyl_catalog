@@ -4,6 +4,7 @@ from copy import deepcopy
 
 import uvicorn
 from vinyl_catalog.access_log import SelectionPollFilter
+from vinyl_catalog.debug_switch import CatalogDebugSwitch
 
 
 with open("/data/options.json", encoding="utf-8") as options_file:
@@ -24,4 +25,11 @@ for formatter in log_config["formatters"].values():
     formatter["fmt"] = "%(asctime)s " + formatter["fmt"]
 log_config["filters"] = {"selection_poll": {"()": SelectionPollFilter}}
 log_config["handlers"]["access"]["filters"] = ["selection_poll"]
-uvicorn.run("vinyl_catalog.api:app", host="0.0.0.0", port=8099, log_config=log_config)
+debug_switch = CatalogDebugSwitch(
+    os.environ.get("SUPERVISOR_TOKEN", ""), enabled=options.get("debug_mode", False)
+)
+debug_switch.start()
+try:
+    uvicorn.run("vinyl_catalog.api:app", host="0.0.0.0", port=8099, log_config=log_config)
+finally:
+    debug_switch.stop()

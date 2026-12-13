@@ -33,6 +33,18 @@ class MockResponse(io.BytesIO):
 
 
 class DiscogsClientTests(unittest.TestCase):
+    def test_sleeve_search_never_logs_query_text(self):
+        client = DiscogsClient(
+            token="fixture",
+            opener=lambda request, timeout: MockResponse({"results": []}),
+        )
+        with self.assertLogs("uvicorn.error", level="DEBUG") as captured:
+            client.search_masters("transient sleeve text", log_query=False)
+        text = "\n".join(captured.output)
+        self.assertIn("sleeve identification", text)
+        self.assertIn("returned 0 results", text)
+        self.assertNotIn("transient sleeve text", text)
+
     def test_search_logs_query_and_result_without_token(self):
         client = DiscogsClient(
             token="private-token",

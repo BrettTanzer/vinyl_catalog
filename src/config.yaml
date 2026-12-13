@@ -12,13 +12,17 @@ ingress: true
 ingress_port: 8099
 panel_title: "Vinyl Catalog"
 panel_icon: "mdi:album"
+services:
+  - mqtt:want
 options:
   discogs_token: ""
   google_vision_api_key: ""
   gemini_api_key: ""
   listener_api_key: ""
+  debug_mode: false
 schema:
   discogs_token: password?
   google_vision_api_key: password?
   gemini_api_key: password?
   listener_api_key: password?
+  debug_mode: bool

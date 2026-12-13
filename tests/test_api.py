@@ -1,14 +1,17 @@
 import logging
 import tempfile
+import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from urllib.error import URLError
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
 from vinyl_catalog.access_log import SelectionPollFilter
 from vinyl_catalog.api import create_app
 from vinyl_catalog.database import database_connection
+from vinyl_catalog.debug_switch import CatalogDebugSwitch
 from vinyl_catalog.service import CatalogService
 
 
@@ -26,6 +29,48 @@ class AccessLogTests(unittest.TestCase):
         self.assertTrue(log_filter.filter(record("GET", "/api/playback/selection", 401)))
         self.assertTrue(log_filter.filter(record("PUT", "/api/playback/selection", 200)))
         self.assertTrue(log_filter.filter(record("GET", "/api/collection", 200)))
+
+
+class DebugSwitchTests(unittest.TestCase):
+    def test_instance_specific_switch_controls_debug_without_restart(self):
+        switch = CatalogDebugSwitch("supervisor-token", enabled=False)
+        client = Mock()
+        client.subscribe.return_value = (0, 1)
+        client.publish.return_value.rc = 0
+        with patch("vinyl_catalog.debug_switch.mqtt.Client", return_value=client):
+            switch._start_client(
+                "local_vinyl_catalog_preview", "Vinyl Catalog Preview",
+                {"host": "mqtt", "port": 1883},
+            )
+        client.on_connect(client, None, {}, types.SimpleNamespace(value=0), None)
+        command = "home/vinyl_catalog/local_vinyl_catalog_preview/debug/command"
+        state = "home/vinyl_catalog/local_vinyl_catalog_preview/debug/state"
+        availability = "home/vinyl_catalog/local_vinyl_catalog_preview/debug/availability"
+        client.subscribe.assert_called_once_with(command)
+        client.publish.assert_any_call(availability, "offline", retain=True)
+        client.on_subscribe(client, None, 1, [types.SimpleNamespace(is_failure=False)], None)
+        client.publish.assert_any_call(availability, "online", retain=True)
+        self.assertEqual(logging.getLogger("uvicorn.error.catalog_debug").level, logging.INFO)
+        client.on_message(client, None, types.SimpleNamespace(topic=command, payload=b"ON"))
+        self.assertEqual(logging.getLogger("uvicorn.error.catalog_debug").level, logging.DEBUG)
+        client.publish.assert_any_call(state, "ON", retain=True)
+        client.on_message(client, None, types.SimpleNamespace(topic=command, payload=b"OFF"))
+        self.assertEqual(logging.getLogger("uvicorn.error.catalog_debug").level, logging.INFO)
+        client.publish.assert_any_call(state, "OFF", retain=True)
+        with self.assertLogs("uvicorn.error", level="WARNING") as captured:
+            client.on_message(client, None, types.SimpleNamespace(topic=command, payload=b"invalid"))
+        self.assertIn("Invalid Catalog debug switch command", captured.output[0])
+
+    def test_missing_mqtt_service_is_reported_without_secrets(self):
+        switch = CatalogDebugSwitch("supervisor-secret")
+        switch._supervisor_data = Mock(side_effect=URLError("broker-secret"))
+        switch._stop.wait = Mock(side_effect=lambda timeout: switch._stop.set())
+        with self.assertLogs("uvicorn.error", level="WARNING") as captured:
+            switch._connect()
+        text = "\n".join(captured.output)
+        self.assertIn("debug switch unavailable", text)
+        self.assertNotIn("broker-secret", text)
+        self.assertNotIn("supervisor-secret", text)
 
 
 class CatalogAPITests(unittest.TestCase):
