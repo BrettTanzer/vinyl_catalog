@@ -132,7 +132,7 @@ previous versions. Automatic Runout/waiting is not implemented.
 | Manually paused (`input_boolean.turntable_pause` on) | Static PNG copy of Brett's Paused GIF |
 | Startup or unknown needle position after the conservative reset | Static PNG copy of Brett's Listening GIF |
 | Ordinary song gap or source-side runout candidate | Retain track/album metadata; do not display Listening or Runout from that event alone |
-| Automatic Runout/waiting after five seconds of delivered speaker runout (not implemented) | Brett's `end-of-side-album-cover.png` |
+| Automatic Runout/waiting after five seconds of delivered speaker runout (not implemented) | Brett's `end-of-side-record-white.png` |
 | Music playing, with manual pause off | Selected album cover |
 
 Manual pause takes priority over source activity; returning music must not
@@ -183,8 +183,8 @@ repository, rather than only on Green. The artwork origin remains an
 installation-specific option, not a hard-coded runtime URL.
 
 The local 1.3.3 proxy adds the fixed `/artwork/runout.png` route, reading only
-`/media/end-of-side-album-cover.png`. The supplied PC original remains outside
-the repository at `C:\Users\brettt\OneDrive\vinyl_listener\end-of-side-album-cover.png`
+`/media/end-of-side-record-white.png`. The Listening and Paused states use
+`/media/listening-record-white.png` and `/media/paused-record-white.png`.
 (SHA-256 `c72b566927f16d6285ebb43ee782a355138adb029cb2044094f1c02b3d7e796b`).
 The original is uploaded to HA My media and resolves to a readable 2,141,910-byte
 file; only the local original's SHA-256 is verified. The 1.3.3 proxy route is

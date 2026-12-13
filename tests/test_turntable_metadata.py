@@ -160,6 +160,7 @@ class TurntableMetadataTests(unittest.TestCase):
         proxy.recognized_track = ("Artist", "Old Song")
         for state, paused, title, cover in (
             ("listening", "off", "Listening", "listening"),
+            ("runout", "off", "End of Side", "runout"),
             ("quiet", "on", "Paused", "paused"),
             ("runout", "on", "Paused", "paused"),
             ("music", "on", "Paused", "paused"),
@@ -178,20 +179,24 @@ class TurntableMetadataTests(unittest.TestCase):
                 self.assertIn(f"http://ha.test:8002/artwork/{cover}.png", text)
                 self.assertNotIn("Old Song", text)
 
-    def test_quiet_gap_and_source_runout_keep_track_until_output_state_is_known(self):
+    def test_quiet_gap_keeps_track_and_runout_uses_source_cover(self):
         proxy.recognized_track = ("Artist", "Song")
         def get_state(entity, fallback=""):
             return self.metadata["artwork"] if entity == proxy.ARTWORK_ENTITY else "off"
-        for state in ("quiet", "runout"):
-            with self.subTest(state=state), \
-                    patch.object(proxy, "listener_source_state", state), \
-                    patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"), \
-                    patch.object(proxy, "get_state", side_effect=get_state):
-                text = proxy.icy_block()[1:].rstrip(b"\0").decode()
+        with patch.object(proxy, "listener_source_state", "quiet"), \
+                patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"), \
+                patch.object(proxy, "get_state", side_effect=get_state):
+            text = proxy.icy_block()[1:].rstrip(b"\0").decode()
             self.assertIn("StreamTitle='Artist - Song';", text)
             self.assertIn(self.metadata["artwork"], text)
             self.assertNotIn("/artwork/listening.png", text)
             self.assertNotIn("/artwork/runout.png", text)
+        with patch.object(proxy, "listener_source_state", "runout"), \
+                patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"), \
+                patch.object(proxy, "get_state", side_effect=get_state):
+            text = proxy.icy_block()[1:].rstrip(b"\0").decode()
+        self.assertIn("StreamTitle='Turntable - End of Side';", text)
+        self.assertIn("http://ha.test:8002/artwork/runout.png", text)
 
     def test_music_restores_selected_cover_and_recognized_title(self):
         proxy.recognized_track = ("Artist", "Song")
