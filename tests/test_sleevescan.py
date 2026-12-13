@@ -1,13 +1,15 @@
 import unittest
 import tempfile
 import json
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 
 from vinyl_catalog.api import create_app
-from vinyl_catalog.gemini import GeminiSleeveClient
+from vinyl_catalog.gemini import GeminiSleeveClient, GeminiUnavailableError
 from vinyl_catalog.sleevescan import photo_matches, search_masters
 
 
@@ -270,6 +272,43 @@ class SleeveScanTests(unittest.TestCase):
             captured["payload"]["response_format"]["mime_type"],
             "application/json",
         )
+
+    def test_gemini_reports_safe_http_error_detail(self):
+        def opener(_request, timeout):
+            self.assertEqual(timeout, 20.0)
+            raise HTTPError(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                400,
+                "Bad Request",
+                {},
+                BytesIO(
+                    json.dumps(
+                        {"error": {"message": "Unsupported interaction request"}}
+                    ).encode()
+                ),
+            )
+
+        client = GeminiSleeveClient(api_key="fixture", opener=opener)
+
+        with self.assertRaisesRegex(
+            GeminiUnavailableError,
+            "Gemini returned HTTP 400: Unsupported interaction request",
+        ):
+            client.identify(b"photo")
+
+    def test_gemini_reports_dns_failure_without_exposing_request_data(self):
+        def opener(_request, timeout):
+            self.assertEqual(timeout, 20.0)
+            raise URLError(OSError(-2, "Name or service not known"))
+
+        client = GeminiSleeveClient(
+            api_key="top-secret-fixture", opener=opener
+        )
+
+        with self.assertRaisesRegex(
+            GeminiUnavailableError, "Could not reach Gemini: network error -2"
+        ):
+            client.identify(b"private-photo")
 
     def test_weak_vision_match_uses_configured_gemini_search_clues(self):
         discogs = self._discogs()

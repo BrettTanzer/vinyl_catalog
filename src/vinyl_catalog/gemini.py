@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import socket
+import ssl
 from typing import Any, Callable, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -152,21 +153,30 @@ class GeminiSleeveClient:
             with self.opener(request, timeout=self.timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except HTTPError as error:
+            detail = _http_error_detail(error)
             if error.code in (401, 403):
                 raise GeminiAuthenticationError(
-                    "Gemini rejected the configured API key"
+                    f"Gemini rejected the configured API key{detail}"
                 ) from error
             if error.code == 429:
                 raise GeminiRateLimitError(
-                    "Gemini is rate-limiting requests"
+                    f"Gemini is rate-limiting requests{detail}"
                 ) from error
             raise GeminiUnavailableError(
-                f"Gemini returned HTTP {error.code}"
+                f"Gemini returned HTTP {error.code}{detail}"
             ) from error
         except (socket.timeout, TimeoutError) as error:
             raise GeminiUnavailableError("The Gemini request timed out") from error
-        except (URLError, OSError) as error:
-            raise GeminiUnavailableError("Could not reach Gemini") from error
+        except URLError as error:
+            reason = _network_error_detail(error.reason)
+            raise GeminiUnavailableError(
+                f"Could not reach Gemini: {reason}"
+            ) from error
+        except OSError as error:
+            reason = _network_error_detail(error)
+            raise GeminiUnavailableError(
+                f"Could not reach Gemini: {reason}"
+            ) from error
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise GeminiMalformedResponseError(
                 "Gemini returned invalid JSON"
@@ -191,6 +201,36 @@ class GeminiSleeveClient:
                 "Gemini returned no usable sleeve identification"
             )
         return parsed
+
+
+def _http_error_detail(error: HTTPError) -> str:
+    try:
+        body = error.read()
+        payload = json.loads(body.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return ""
+    value = payload.get("error", payload) if isinstance(payload, dict) else {}
+    message = value.get("message") if isinstance(value, dict) else None
+    return f": {_safe_error_text(message)}" if isinstance(message, str) else ""
+
+
+def _network_error_detail(error: object) -> str:
+    if isinstance(error, ssl.SSLError):
+        return "TLS error"
+    if isinstance(error, socket.gaierror):
+        return "DNS resolution failed"
+    if isinstance(error, ConnectionRefusedError):
+        return "connection refused"
+    if isinstance(error, (ConnectionResetError, BrokenPipeError)):
+        return "connection closed by the network"
+    if isinstance(error, OSError) and error.errno is not None:
+        return f"network error {error.errno}"
+    text = _safe_error_text(str(error))
+    return text or error.__class__.__name__
+
+
+def _safe_error_text(value: str) -> str:
+    return " ".join(value.split())[:240]
 
 
 def _interaction_model_text(result: dict[str, Any]) -> dict[str, Any] | None:
