@@ -1,9 +1,11 @@
 # Source-to-output timing: diagnostic proposal
 
 Status: approved bounded live diagnostic completed and rolled back,
-2026-12-12. Both captures were valid, but content-match acceptance did not
-pass. Speaker-output alignment remains unverified. Original Music Assistant
-(MA) and Listener builds are restored; the temporary MA app is removed.
+2026-12-12. Initial amplitude-envelope matching failed; subsequent offline
+analysis verified the captured Listener-to-MA PCM mapping using a tested
+gain-resistant feature. Speaker-output alignment remains unverified.
+Original Music Assistant (MA) and Listener builds are restored; the temporary
+MA app is removed. No further live changes were made for this follow-up.
 
 ## Finding
 
@@ -244,7 +246,7 @@ The four files were transferred only to the local PC and independently
 SHA-256 checked against Green. Captures and copied credentials were never
 placed in Git or an external audio-analysis service.
 
-### Content comparison: rejected, not a playback failure
+### Initial content comparison: rejected, not a playback failure
 
 MA float32 was converted offline to signed-16-bit WAV at the same rate and
 frame count. Its measured peak was 0.793889, with no non-finite or
@@ -299,10 +301,110 @@ timing validation was performed in this run.
 - Full suites pass **90 Catalog + 80 Listener**. Private build/probe tests
   pass **12**, matcher tests **8**. No packages were installed on the PC.
 
-Next is bounded offline examination of the retained waveforms and inspected
-processing path to explain the metric failure, without guessing its cause
-or relaxing thresholds to fit this example. A further live/acoustic
+At rollback, next was bounded offline examination of the retained waveforms
+to explain the metric failure; the completed follow-up is below.
+A further live/acoustic
 experiment requires preparation and approval after that review. Do not
 install a continuous timing learner or enable automatic Runout actions.
 The independently committed gap corrections still await push/deployment
 approval; the supplied End of Side image remains in HA media.
+
+## Offline follow-up: captured content mapping verified
+
+### Measured reason for the comparison limitation
+
+The saved audio, not another live experiment, showed the same waveform with
+time-varying relative gain:
+
+- A sample-level local search around each provisional position selected
+  exactly the same offset, 488,981 source-file frames, for both windows.
+- All twenty one-second mono waveform comparisons in the two fixed
+  ten-second windows had correlation at least **0.994262**.
+- The fitted MA/source gain varied approximately **1.18 to 2.46** across
+  those seconds. A single gain for a whole window therefore does not
+  describe the samples; long-window raw correlation was 0.962956/0.972233.
+  This explains why absolute amplitude-envelope similarity was a poor
+  content criterion here, without establishing which component produced
+  the gain modulation.
+
+Listener's inspected `NetworkAudioSource._read_stream` command
+(`vinyl_listener/run.py`, lines 119-128) decodes to s16le/44.1 kHz/stereo
+without a gain filter. MA's per-player output-plan filters are applied
+**after** the observed session PCM in `_start_player_ffmpeg`
+(`stream_session.py`, lines 1425-1464), so those downstream filters cannot
+explain the difference already present in the captured feed. MA's
+version-pinned `helpers/audio.py`, `get_normalization_mode`, permits dynamic
+normalization for eligible streams, but the actual upstream filter arguments
+were not captured. Do not attribute the gain variation to a specific MA
+setting, A2D2 behavior, or speaker volume without that evidence.
+
+### Tested gain-resistant comparison
+
+The private offline matcher now optionally compares **first differences of
+log power**, retaining the original 20 ms RMS windows. Comparing changes
+reduces constant-level differences and slow gain modulation; it is
+gain-resistant, not guaranteed invariant to arbitrary processing or the
+fixed low-power floor. Neither recording was altered to manufacture a match.
+
+The original matcher remains available and its earlier failures remain
+valid results. This is a justified alternative feature, not a lowered
+threshold or a claim that the first method passed.
+
+Acceptance remained:
+- Two fixed, non-overlapping ten-second windows: MA file 0-10 and 20-30 s.
+- Correlation at least **0.97**, margin at least **0.08**.
+- Global competition across all approximately 1 ms phases, excluding only
+  the same half-second neighborhood.
+- Agreement of the independently located offsets.
+
+| Window | Correlation | Competing correlation | MA file start frame | Source file start frame |
+| --- | --- | --- | --- | --- |
+| 0-10 s | 0.999155 | 0.182846 | 0 | 488,981 |
+| 20-30 s | 0.999557 | 0.238292 | 882,000 | 1,370,981 |
+
+Both pass. The sample-level local waveform checks independently support
+these positions. Search-grid spacing is at most **1.020408 ms** at 44.1 kHz;
+that is resolution, NOT an acoustic timing uncertainty bound.
+
+Nine private matcher tests pass. They cover slow gain modulation that fails
+the original method but passes this feature; rate/channel/gain changes;
+unrelated audio; silence/constant envelopes; duplicated passages, including
+copies on different phases; offset discontinuities; and invalid/short input.
+The negative cases still reject. No package was installed and no playback,
+normalization, integration or runtime configuration was changed.
+
+### Verified frame join and still-unverified speaker clock
+
+The capture metadata and both independently matched positions give:
+
+```text
+Listener generation frame = MA session feed frame + 29,527,243
+```
+
+For the first window, Listener frame 40,772,727 matches MA feed frame
+11,245,484. The second window produces exactly the same integer offset.
+This verifies the content/frame join for these recorded windows in Listener
+generation 1 and the captured MA START/member/progress cycle. It is not a
+constant for the system: rollback already restarted MA, invalidating this
+recorded cycle for current playback. Never hard-code the offset.
+
+The captured feed's coordinate led an interpolated **binary-reported** MA
+clock by 4.153-5.269 s (median 4.673 s). This calculation uses nearby elapsed
+reports and their monotonic receipt times; it is a software feed/clock
+observation, NOT total needle-to-speaker delay or proof that audible latency
+varied by that amount. The earlier user-reported 7.5 s remains a separate
+physical observation, not a calibration constant.
+
+**Captured source-to-MA feed mapping: verified. Actual speaker-output
+alignment: UNKNOWN.** No acoustic measurement was added, and no pause,
+reconnect, announcement, group change or runout detector latency was tested
+in this follow-up. Per-player processing and actual rendered timing still
+matter. Automatic announcements, five-delivered-second pause/waiting and
+reminders remain gated.
+
+Next is a prepared, separately approved acoustic/output-clock validation
+using the working path and the now-tested content matcher. It must establish
+actual speaker timing and the runout detector's evidence/emission latency,
+not reuse the stale offset or chat timestamps. No new audio-path project,
+permanent timing learner, or further live build is authorized by this
+offline milestone.
