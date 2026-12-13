@@ -25,8 +25,10 @@ Linux ARM64 container has also built and started.
 `home_assistant/turntable_runout.yaml` is an opt-in Home Assistant package.
 The commit `20f658e` version was installed on Green after an encrypted backup,
 an HA configuration check, and Brett's approval of a Core restart. Its
-automations and helpers registered and the enable helper was turned on, but
-pause/resume has not been live-tested. It preserves the existing announcement
+automations and helpers registered, and one live automatic-pause test succeeded
+after audible runout. Brett confirmed audible next-side automatic resume after
+the assistant restored waiting with his approval following a misunderstanding;
+an uninterrupted cycle remains untested. It preserves the existing announcement
 and audio path. Its enable and waiting helpers both start off after a Home
 Assistant restart. Further deployment changes require separate approval.
 
