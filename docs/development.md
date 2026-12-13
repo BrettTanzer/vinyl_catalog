@@ -45,7 +45,10 @@ manual-pause helper, turntable-off, source failure, unexpected playback, or
 disabling the feature cancels ownership. It reports unconfirmed pause/resume
 through a persistent notification. A direct native Pause while already paused
 may produce no state change, so it can still be overridden by automatic resume;
-Brett accepted this experimental limitation.
+use the Turntable Pause switch to cancel waiting instead. Brett chose to keep
+automatic resume with that explicit control; native Pause while already paused
+remains undetectable by the current automation. Switch cancellation is covered
+by YAML guard tests but has not been live-tested in this waiting state.
 
 The five seconds start at the **source candidate**, not at the speaker. Playback
 can pause too early or too late, and one coincident announcement does not verify
