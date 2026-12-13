@@ -723,7 +723,7 @@ needs authoritative expected-speed information or explicit user selection.
   advisory heartbeats and clearing on resumption.
 - Full suites: **84 Listener and 90 Catalog tests pass**.
 - The corrected source, matching manifest 1.7.2 and directly related Listener
-  documentation are committed locally as **`3e8a4d4`**; no dependency was added.
+  documentation are committed and pushed as **`3e8a4d4`**; no dependency was added.
 - No app was rebuilt/deployed and no live HA configuration or working audio
   path changed. Preserve `local_vinyl_listener_metadata` identity and saved
   options in any approved deployment; do not start the stopped original
@@ -731,5 +731,12 @@ needs authoritative expected-speed information or explicit user selection.
 - Proxy 1.3.3 artwork/gap correction is also still pending deployment.
 - Source correctness is not speaker-clock alignment. Five-delivered-second
   automatic pause, waiting artwork, reminder and native manual-pause feedback
-  remain gated. Deployment and prepared playback validation require separate
-  approval; do not substitute a fixed source-event delay.
+  remain gated. Brett subsequently approved the narrow Listener/proxy deployment,
+  but prepared playback validation still requires a separate cue; do not
+  substitute a fixed source-event delay.
+- Approved release preflight (2026-12-13): both repositories were pushed and
+  exact remote hashes verified. Green's authenticated frontend app-list request
+  returned HTTP 401 before and after one browser-only reload. Deployment stopped
+  before any backup, file transfer, rebuild or restart; current app health,
+  options and recoverable backups remain unverified. The cause of this access
+  failure is unknown. Do not bypass the denied API or infer that an app failed.
