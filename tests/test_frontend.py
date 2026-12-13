@@ -144,6 +144,8 @@ class FrontendContractTests(unittest.TestCase):
 
         self.assertIn('id="sleeve-camera"', html)
         self.assertIn('id="rapid-scan"', html)
+        self.assertNotIn("One photo, one likely album", html)
+        self.assertNotIn("Start with the sleeve", html)
         self.assertIn('id="rapid-accept"', html)
         self.assertIn('id="rapid-review"', html)
         self.assertIn("Why these matches?", html)
@@ -159,6 +161,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("Rapid-fire mode", html)
         self.assertNotIn("reference, not your verified pressing", javascript)
         self.assertIn(".rapid-actions", css)
+        self.assertIn("overflow-y: auto", css)
+        self.assertIn("scrollbar-width: none", css)
+        self.assertIn("overflow-x: hidden", css)
         self.assertIn("--accent: #c9ef81", css)
 
     def test_record_detail_sections_and_track_metadata(self):

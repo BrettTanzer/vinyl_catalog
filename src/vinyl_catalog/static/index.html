@@ -94,15 +94,13 @@
         <button type="button" role="tab" id="tab-barcode" aria-selected="false" aria-controls="panel-barcode" data-search-method="barcode">Barcode</button>
         <button type="button" role="tab" id="tab-artist" aria-selected="false" aria-controls="panel-artist" data-search-method="artist_title">Artist and title</button>
         <button type="button" role="tab" id="tab-catalog" aria-selected="false" aria-controls="panel-catalog" data-search-method="catalog_number">Catalog number</button>
-        <button type="button" role="tab" id="tab-release-id" aria-selected="false" aria-controls="release-id-form" data-search-method="release_id">Discogs Release ID</button>
+        <button type="button" role="tab" id="tab-release-id" aria-selected="false" aria-controls="release-id-form" data-search-method="release_id">Release ID</button>
       </div>
 
       <section id="panel-photo" class="lookup-panel scan-panel" role="tabpanel" aria-labelledby="tab-photo" data-method-panel="photo">
         <div class="scan-art" aria-hidden="true"><div class="record-mark"></div></div>
         <img id="sleeve-preview" class="sleeve-preview" alt="Selected album sleeve" hidden>
         <div class="scan-content">
-          <p class="step-kicker">One photo, one likely album</p>
-          <h3>Start with the sleeve</h3>
           <p>Fill the frame with the front, back, or spine and avoid glare.</p>
           <div class="action-row scan-actions">
             <label class="picker primary-button">Take photo<input id="sleeve-camera" type="file" accept="image/*" capture="environment"></label>
