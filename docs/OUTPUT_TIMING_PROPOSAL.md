@@ -1,11 +1,12 @@
 # Source-to-output timing: diagnostic proposal
 
-Status: approved bounded live diagnostic completed and rolled back,
-2026-12-12. Initial amplitude-envelope matching failed; subsequent offline
-analysis verified the captured Listener-to-MA PCM mapping using a tested
-gain-resistant feature. Speaker-output alignment remains unverified.
-Original Music Assistant (MA) and Listener builds are restored; the temporary
-MA app is removed. No further live changes were made for this follow-up.
+Status: evening checkpoint, 2026-12-12. The first bounded diagnostic was
+rolled back; offline analysis verified its captured Listener-to-MA PCM join.
+A subsequent simplified native-pause observation found the HA Runout update
+13.063 seconds after the reported pause, which Brett made after about four
+audible runout revolutions. Speaker-output alignment remains unverified.
+No second diagnostic build or main acoustic capture was performed. The
+original audio path is retained; automatic Runout behavior remains gated.
 
 ## Finding
 
@@ -408,3 +409,132 @@ actual speaker timing and the runout detector's evidence/emission latency,
 not reuse the stale offset or chat timestamps. No new audio-path project,
 permanent timing learner, or further live build is authorized by this
 offline milestone.
+
+## Evening checkpoint: simplified audible pause observation
+
+### Preparation and scope
+
+Brett approved a bounded local acoustic experiment and one temporary build,
+then requested a simpler approach. Preparation was paused; the actual
+follow-up used the existing playback path and a read-only browser observer,
+not another build or a new timing subsystem.
+
+- Brett explicitly requested **25% HomeView volume**. HA independently
+  reported 0.25. The earlier 54% setting is historical, not the rollback target.
+- A five-second local microphone preflight succeeded: mono, 48 kHz, signed
+  16-bit PCM, measured duration 4.997208 seconds. This verified recording
+  availability only. No main acoustic recording was made and no audio was
+  uploaded externally. The preflight process completed.
+- Twelve causal HA/PC clock comparisons bounded HA-minus-PC offset to
+  [-1.106427, -1.092795] seconds, width 13.631 milliseconds. Neither clock
+  changed. This does not bound microphone hardware/driver latency or prove
+  acoustic timing. The bounded clock helper completed.
+- Supported partial-backup job `2cf1c7015af242689f910146fba43f10` finished
+  at 100% with no errors, reference **`fbc92aee`**. It covers original MA and
+  the active Listener, not Catalog data. Preserve it and the earlier
+  `2983c739` recovery backup.
+- No second diagnostic app was installed, no grouping/TV action occurred,
+  and the working proxy was not replaced.
+
+### Observed events
+
+The five-minute browser observer subscribed to HA state changes and read the
+existing native MA queue. HA's media-player position was zero during playback,
+so it was not used as a substitute for MA's clock. Native queue advancement
+was observed over 1.5 seconds; a preliminary 300 ms comparison was too short
+to observe a status update.
+
+The retained initial `runout` sensor state was ignored. A fresh music state
+preceded the following events. Times below are HA event times converted to
+Green local time, UTC-05:00, on 2026-12-12:
+
+| Observation | Local time | Evidence |
+| --- | --- | --- |
+| Source changed from runout to music | 21:56:35.367 | HA `sensor.vinyl_listener_vinyl_source_state` event |
+| Source changed from music to quiet | 21:57:53.761 | Same HA sensor event |
+| HomeView changed from playing to paused | 21:58:20.253 | HA `media_player.living_room_homeview` event |
+| Source changed from quiet to runout | 21:58:33.317 | Fresh HA sensor event, after observed music |
+| HomeView changed from paused to idle | 21:58:51.423 | HA media-player event; cause not established |
+
+Brett confirmed that he pressed native Now Playing Pause **after about four
+audible runout revolutions**, not at the first click. RPM and the exact
+first-click time were not measured; four revolutions are not four seconds.
+
+The HA Runout update occurred **13.063289 seconds after HA reported paused**.
+Given the confirmed user marker, this update was late relative to audible
+runout in this trial. This is a coarse observation, not a sample-level delay
+measurement or a verified speaker-clock mapping.
+
+A supported read-only Listener log request also returned:
+
+```text
+2026-12-12T21:57:53-05:00 Focused Listener: source state quiet.
+2026-12-12T21:58:33-05:00 Focused Listener: source state runout.
+```
+
+The Listener's own runout publication log agrees with the HA update to its
+one-second timestamp resolution. The 13-second difference is therefore not
+explained solely by late HA display/delivery. The first evidence frame and
+actual candidate-emission time were not captured: detection, gating and
+pre-publication delay still need to be distinguished.
+
+Relevant existing interfaces, not new implementation:
+- [`focused_main_loop`](../../vinyl_listener/vinyl_listener/run.py), local
+  lines 800-817: `publish` logs source-state changes and sets
+  `source_updated_at`; `refresh_source` publishes state changes immediately
+  when reached, otherwise on its heartbeat.
+- [`FocusedPlayback.observe`](../../vinyl_listener/vinyl_listener/focused_playback.py),
+  local lines 116-141: runout is gated by an existing projection near side
+  end, quiet evidence and consecutive click-candidate checks. Inspection
+  identifies gates to review, not proof of today's failure cause.
+
+Confidence is high for the recorded event order, user clarification and
+matching publication-log second; acoustic timing and root cause remain
+unknown. This trial does not supersede the earlier verified early
+source-timed announcement: different trials can expose different timing
+failures, and announcement timing was not measured here.
+
+### Clock and manual-pause limitations
+
+The first queue read after HA reported paused still returned MA state
+`playing`, elapsed 613.165296. A later read at the Runout update returned
+`paused`, elapsed 612.989. The first read was not an exact frozen pause
+position; do not use their difference as an audio-frame alignment.
+
+The HA manual-pause helper `input_boolean.turntable_pause` remained **off**
+despite this deliberate native pause. Future automatic resume must preserve
+native manual-pause intent as well as helper-based pause. No automatic resume
+was enabled, and playback was not restarted after the user's pause.
+
+Last observed HomeView state was **idle, volume 0.25**. The later paused-to-idle
+transition is recorded, not attributed to a timeout or failure without
+evidence. Original deployed versions last verified were MA 2.10.16 and
+Listener 1.6.7-metadata1. A final app-info recheck returned HTTP 401; current
+app health was not re-verified and no permissions or services were changed
+to work around it.
+
+The observer stopped collecting and its five-minute unsubscribe timer
+expired; cleanup was verified. Its trace and microphone/clock preflight
+evidence are retained privately in the session workspace, not in Git.
+
+### Where to resume
+
+1. Read existing deployed Listener recognition/projection/runout logs and
+   confirm its side-end/click gates before another playback test. Establish
+   first evidence versus candidate emission versus publication; the current
+   trace does not identify which stage caused the late update.
+2. Review native manual-pause handling before wiring automatic next-side
+   resume. Do not interpret the helper remaining off as permission to resume.
+3. Only if needed, prepare one simple first-audible-click marker experiment.
+   No new build, microphone recording or needle-drop request is pending.
+   Confirm baseline health and authorization before further live actions.
+4. Keep speaker-output alignment, five-delivered-second automatic pause,
+   waiting artwork and the reminder gated. Do not reuse the old capture's
+   frame offset or hard-code either a 7.5-second delay or this trial's gap.
+5. The separately committed gap fixes still need push/deployment approval.
+   The original End of Side image remains in HA `/media`; no image was added
+   to Git during this checkpoint.
+
+Validation at this checkpoint: full unittest suites passed **90 Catalog**
+and **80 Listener** tests. No application code changed. Documentation is
+committed locally only; pushing or deploying is not authorized.
