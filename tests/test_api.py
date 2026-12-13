@@ -1,3 +1,4 @@
+import logging
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,9 +6,26 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from vinyl_catalog.access_log import SelectionPollFilter
 from vinyl_catalog.api import create_app
 from vinyl_catalog.database import database_connection
 from vinyl_catalog.service import CatalogService
+
+
+class AccessLogTests(unittest.TestCase):
+    def test_only_successful_selection_poll_is_filtered(self):
+        log_filter = SelectionPollFilter()
+
+        def record(method, path, status):
+            return logging.LogRecord(
+                "uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %s",
+                ("client", method, path, "1.1", status), None,
+            )
+
+        self.assertFalse(log_filter.filter(record("GET", "/api/playback/selection", 200)))
+        self.assertTrue(log_filter.filter(record("GET", "/api/playback/selection", 401)))
+        self.assertTrue(log_filter.filter(record("PUT", "/api/playback/selection", 200)))
+        self.assertTrue(log_filter.filter(record("GET", "/api/collection", 200)))
 
 
 class CatalogAPITests(unittest.TestCase):

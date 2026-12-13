@@ -1022,6 +1022,7 @@ def create_app(
         )
 
     def provider_error_response(error: DiscogsError) -> JSONResponse:
+        logging.getLogger("uvicorn.error").warning("Discogs request failed: %s", error.code)
         if isinstance(error, MissingConfigurationError):
             return _error_response(
                 503, error.code,
@@ -1973,6 +1974,10 @@ def create_app(
             result = get_release_detail(client, release_id)
             if master_id is not None:
                 result["detail"]["discogs_master_id"] = master_id
+            logging.getLogger("uvicorn.error").info(
+                "Discogs album selection: master=%s reference_release=%s; pressing unverified",
+                master_id, release_id,
+            )
             return result
         except DiscogsError as error:
             return provider_error_response(error)
@@ -2086,6 +2091,10 @@ def create_app(
         _save_pressing_refinement(
             service, copy_id, master_id, answers, candidates, stopped=True
         )
+        logging.getLogger("uvicorn.error").info(
+            "Pressing refinement stopped: copy=%s outcome=%s candidates=%d",
+            copy_id, pressing_outcome(candidates)["status"], len(candidates),
+        )
         return _pressing_refinement_payload(
             copy_id, master_id, answers, candidates, stopped=True
         )
@@ -2145,6 +2154,10 @@ def create_app(
         service.update_identification_event(
             event["identification_event_id"],
             notes=json.dumps(updated_notes, separators=(",", ":"), sort_keys=True),
+        )
+        logging.getLogger("uvicorn.error").info(
+            "Pressing selected: copy=%s release=%s status=%s",
+            copy_id, body.discogs_release_id, body.pressing_status,
         )
         return record
 

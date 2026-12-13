@@ -33,6 +33,19 @@ class MockResponse(io.BytesIO):
 
 
 class DiscogsClientTests(unittest.TestCase):
+    def test_search_logs_query_and_result_without_token(self):
+        client = DiscogsClient(
+            token="private-token",
+            opener=lambda request, timeout: MockResponse({"results": [{"id": 1}]}),
+        )
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            client.search({"artist": "Artist", "release_title": "Album private-token"})
+        text = "\n".join(captured.output)
+        self.assertIn("Artist", text)
+        self.assertIn("Album [redacted]", text)
+        self.assertIn("returned 1 results", text)
+        self.assertNotIn("private-token", text)
+
     def test_user_agent_authentication_timeout_and_search_mapping(self):
         seen = {}
 

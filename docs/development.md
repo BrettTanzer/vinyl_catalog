@@ -20,6 +20,25 @@ dependency is installed. These packages installed successfully in a fresh
 CPython 3.15.2 Windows ARM64 environment. The experimental Home Assistant
 Linux ARM64 container has also built and started.
 
+## App logs
+
+In Home Assistant, open Settings > Apps and select Vinyl Catalog or Vinyl
+Listener Local, then open the Log tab. Catalog's app logs include timestamps,
+Discogs search terms and result counts, Gemini identification attempts and
+failures, sleeve candidate IDs, and pressing-selection/refinement outcomes.
+Search terms can contain album, artist, barcode, catalog-number or text
+extracted from a sleeve; review logs before sharing them. Photos, credentials,
+full provider responses and full sleeve text are not deliberately logged.
+Successful routine Listener selection polls are omitted from Catalog's access
+log; failed polls and other requests remain visible.
+
+Listener's MQTT-discovered Debug Diagnostics switch controls verbose output
+and gap-shadow diagnostics without a restart. Debug also retains audio samples
+in shared storage; turning it off does not remove previously retained samples.
+Basic Listener events and Catalog provider logs remain on. Repository defaults
+are off, but existing HA options or a retained MQTT switch command can keep
+diagnostics enabled. These changes require separate deployment approval.
+
 ## Experimental runout pause and resume
 
 `home_assistant/turntable_runout.yaml` is an opt-in Home Assistant package.

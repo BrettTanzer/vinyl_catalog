@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import socket
@@ -18,6 +19,7 @@ DISCOGS_TIMEOUT_ENV = "DISCOGS_TIMEOUT_SECONDS"
 DEFAULT_DISCOGS_USER_AGENT = "VinylCatalog/1.0 (local personal catalog)"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 DISCOGS_API_ROOT = "https://api.discogs.com"
+logger = logging.getLogger("uvicorn.error")
 
 
 class DiscogsError(Exception):
@@ -220,6 +222,7 @@ class DiscogsClient:
         return payload, headers
 
     def search(self, params: dict[str, object]) -> dict[str, Any]:
+        self._log_search(params, "release")
         payload, headers = self._request(
             "/database/search",
             dict(params, type="release", format="Vinyl"),
@@ -229,12 +232,14 @@ class DiscogsClient:
             raise MalformedResponseError(
                 "Discogs search response did not contain a result list",
             )
+        logger.info("Discogs release search returned %d results", len(results))
         return {
             "results": results,
             "rate_limit": self._rate_limit_info(headers),
         }
 
     def search_masters(self, query: str, *, per_page: int = 6) -> dict[str, Any]:
+        self._log_search({"q": query}, "master")
         payload, headers = self._request(
             "/database/search",
             {"type": "master", "q": query, "per_page": per_page},
@@ -244,10 +249,22 @@ class DiscogsClient:
             raise MalformedResponseError(
                 "Discogs master search response did not contain a result list",
             )
+        logger.info("Discogs master search returned %d results", len(results))
         return {
             "results": results,
             "rate_limit": self._rate_limit_info(headers),
         }
+
+    def _log_search(self, params: dict[str, object], kind: str) -> None:
+        allowed = ("q", "artist", "release_title", "barcode", "catno", "label")
+        values = {}
+        for key in allowed:
+            if params.get(key):
+                text = " ".join(str(params[key]).split())
+                if self.token:
+                    text = text.replace(self.token, "[redacted]")
+                values[key] = text[:160]
+        logger.info("Discogs %s search: %s", kind, values)
 
     def get_master(self, master_id: int) -> dict[str, Any]:
         if isinstance(master_id, bool) or not isinstance(master_id, int) or master_id < 1:

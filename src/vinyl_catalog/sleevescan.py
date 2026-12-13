@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import logging
 from typing import Any, Optional
 
 from .cataloging import get_release_detail
@@ -12,6 +13,7 @@ from .vision import GoogleVisionClient
 
 
 MAX_PHOTO_BYTES = 3_000_000
+logger = logging.getLogger("uvicorn.error")
 _IGNORED_OCR_LINES = {
     "stereo",
     "mono",
@@ -309,10 +311,16 @@ def photo_matches(
     gemini_used = False
     gemini_fallback = None
     if gemini_attempted:
+        logger.info("Gemini sleeve identification requested")
         try:
             gemini_fallback = gemini.identify(image)
         except GeminiError as error:
             gemini_warning = str(error)
+            logger.warning("Gemini sleeve identification failed: %s", error.code)
+        else:
+            logger.info("Gemini sleeve identification completed")
+    else:
+        logger.info("Gemini sleeve identification unavailable: not configured")
 
     gemini_queries = []
     observed_text = ""
@@ -448,6 +456,10 @@ def photo_matches(
         }
         ranked_matches.append(candidate)
 
+    logger.info(
+        "Sleeve resolution: %d candidate(s), master IDs %s; pressing unverified",
+        len(ranked_matches), [item["master_id"] for item in ranked_matches],
+    )
     return {
         "matches": ranked_matches,
         "hint": queries[0]["query"] if queries else "",

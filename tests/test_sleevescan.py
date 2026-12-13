@@ -14,6 +14,34 @@ from vinyl_catalog.sleevescan import photo_matches, search_masters
 
 
 class SleeveScanTests(unittest.TestCase):
+    def test_photo_logs_gemini_and_unverified_resolution_without_photo_or_raw_text(self):
+        discogs = self._discogs()
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "private sleeve text",
+        }
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            photo_matches(Mock(), discogs, b"private-image-data", gemini)
+        text = "\n".join(captured.output)
+        self.assertIn("Gemini sleeve identification requested", text)
+        self.assertIn("Gemini sleeve identification completed", text)
+        self.assertIn("master IDs [88]; pressing unverified", text)
+        self.assertNotIn("private-image-data", text)
+        self.assertNotIn("private sleeve text", text)
+
+    def test_photo_logs_gemini_failure_without_provider_detail(self):
+        gemini = Mock(configured=True)
+        gemini.identify.side_effect = GeminiUnavailableError("private-provider-detail")
+        with self.assertLogs("uvicorn.error", level="INFO") as captured:
+            result = photo_matches(Mock(), self._discogs(), b"photo", gemini)
+        text = "\n".join(captured.output)
+        self.assertIn("gemini_unavailable", text)
+        self.assertIn("0 candidate(s)", text)
+        self.assertNotIn("private-provider-detail", text)
+        self.assertEqual(result["matches"], [])
+
     def _discogs(self):
         client = Mock()
         client.token = "fixture"
