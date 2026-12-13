@@ -49,7 +49,8 @@ Brett accepted this experimental limitation.
 
 The five seconds start at the **source candidate**, not at the speaker. Playback
 can pause too early or too late, and one coincident announcement does not verify
-timing. The existing announcement is unchanged. Brett skipped the 60-second
+timing. Brett chose to defer speaker-output alignment as a future enhancement
+and live with the current timer for now. The existing announcement is unchanged. Brett skipped the 60-second
 waiting reminder and announcement chime, and confirmed the observed volume
 change during the earlier announcement was his own. Waiting artwork,
 recognition suppression, and reliable speaker-output alignment are not
