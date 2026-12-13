@@ -22,13 +22,13 @@ Linux ARM64 container has also built and started.
 
 ## Experimental runout pause and resume
 
-`home_assistant/turntable_runout.yaml` is a local, opt-in Home Assistant package;
-it has not been installed, schema-checked on Home Assistant, or live-tested.
-It preserves the existing announcement and audio path. Its enable and waiting
-helpers both start off after a Home Assistant restart. Installing it requires
-adding it to the existing `homeassistant.packages` configuration without
-replacing other packages, checking the complete HA configuration, and obtaining
-separate approval before changing Green or enabling the helper.
+`home_assistant/turntable_runout.yaml` is an opt-in Home Assistant package.
+The commit `20f658e` version was installed on Green after an encrypted backup,
+an HA configuration check, and Brett's approval of a Core restart. Its
+automations and helpers registered and the enable helper was turned on, but
+pause/resume has not been live-tested. It preserves the existing announcement
+and audio path. Its enable and waiting helpers both start off after a Home
+Assistant restart. Further deployment changes require separate approval.
 
 After a new Listener candidate, it waits five seconds and, if its guards still
 hold, asks HomeView to pause. It records a waiting state only after HA reports
