@@ -638,3 +638,98 @@ remaining speaker-output/detector timing contract.
 
 Full suites rerun for this follow-up: **90 Catalog and 80 Listener tests
 passed**. No application code or live configuration changed.
+
+## Source click qualifier correction (2026-12-13)
+
+Brett requested finishing source runout detection and explicitly approved each
+of three separate, bounded 60-second captures from A2D2. They used the existing
+PC FFmpeg package, signed 16-bit/44.1 kHz/stereo PCM, private session storage
+and no microphone, external upload, speaker control, new app or integration.
+Every capture completed; no recording process remains running.
+
+The first capture was mostly low-level audio with stronger activity only near
+the end. It provided no qualifying repeating runout and was not used to tune
+the detector. For the second, Brett confirmed the needle was already in
+runout before capture. Its stable pattern repeated around **1.33 seconds**,
+with grouped threshold crossings **60-80 ms** apart. Brett then confirmed
+the turntable had accidentally been set to **45 RPM**, changed it to 33,
+and explicitly requested the third capture.
+
+### Measured failure and correction
+
+The old `RunoutClicks.candidate` searched only approximately 1.8-second
+rotation periods. It also counted each ringing threshold crossing as a
+separate impulse, often exceeding its event limit. These are actual
+qualifier deficiencies reproduced independently of the projection/quiet gates.
+This does not establish the physical speed or complete cause of the earlier
+21:58 pause/report timing failure.
+
+Listener local version **1.7.2**:
+- Groups threshold crossings into one burst when adjacent crossings are
+  at most 100 ms apart, justified by the recorded ringing.
+- Searches both 33 1/3- and 45-RPM period families.
+- Retains the ten-second window, minimum four-impulse chain, extra-event
+  limits, faster-pattern rejection, side-end projection, relative quiet
+  requirement and two consecutive positive checks.
+- Calculates average spacing in the accepted chain instead of reporting
+  merely the search-grid lag.
+
+The same stored PCM was replayed against old and corrected implementations,
+at 0.1-second observation intervals. Each recording has **501 eligible
+checks from 10.0 through 60.0 seconds**; cold-window checks are excluded:
+
+| Confirmed capture | Old first positive | Old eligible positives | Corrected first positive | Corrected eligible positives |
+| --- | --- | --- | --- | --- |
+| 45-RPM runout | None | 0/501 | 10.0 s | 501/501 |
+| Corrected 33-RPM runout | 19.2 s | 174/501 | 10.0 s | 501/501 |
+
+On these accepted windows, estimated chain periods differed from the
+user-confirmed nominal periods by at most 0.013334 seconds (45 RPM) and
+0.016 seconds (33 1/3 RPM). These are differences from nominal, not hardware
+measurement uncertainty bounds.
+
+This is a successful source click-qualifier regression, not acoustic delay
+calibration or a promise of ten seconds from the first physical runout click.
+During continuous monitoring, the window already contains preceding audio.
+
+The saved full Listener replay, using its existing reconstructed recognition
+anchor, still recognizes/projects at the same times and emits exactly the
+original runout candidate at **692.8 seconds**, now with period **1.8 seconds**.
+No new candidate occurs during that replay's music. The separate raw click
+detector remains insufficient to classify quiet music by itself.
+
+### Advisory speed metadata
+
+The gated `runout_candidate` event now carries its estimated repeat period.
+`focused_main_loop` publishes:
+- `runout_period_seconds`: average spacing in the qualifying chain.
+- `runout_speed_hint`: `33_1_3_rpm` or `45_rpm`, an advisory pattern class.
+
+A 45-RPM candidate logs: "Possible 45 RPM runout pattern; check the record
+speed. This is not a verified speed mismatch." Fields persist through
+candidate heartbeats and clear when source runout ends. Tests cover both
+families and clearing on music resumption.
+
+This implements source metadata/logging only. It is not a spoken warning,
+new HA notification, verified platter-speed sensor or assertion that a
+legitimate 45-RPM record is being played incorrectly. Expected physical-record
+speed and UI warning wiring are not implemented; any future mismatch alert
+needs authoritative expected-speed information or explicit user selection.
+
+### Verification and release boundary
+
+- New focused cases cover 45-RPM periodic clicks, ringing at both speeds,
+  irregular bursts, faster harmonic rejection, period propagation, retained
+  advisory heartbeats and clearing on resumption.
+- Full suites: **84 Listener and 90 Catalog tests pass**.
+- The corrected source, matching manifest 1.7.2 and directly related Listener
+  documentation are committed locally as **`3e8a4d4`**; no dependency was added.
+- No app was rebuilt/deployed and no live HA configuration or working audio
+  path changed. Preserve `local_vinyl_listener_metadata` identity and saved
+  options in any approved deployment; do not start the stopped original
+  Listener or replace MA.
+- Proxy 1.3.3 artwork/gap correction is also still pending deployment.
+- Source correctness is not speaker-clock alignment. Five-delivered-second
+  automatic pause, waiting artwork, reminder and native manual-pause feedback
+  remain gated. Deployment and prepared playback validation require separate
+  approval; do not substitute a fixed source-event delay.
