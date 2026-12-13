@@ -100,9 +100,6 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("https://", css)
 
         prohibited = (
-            "photo upload",
-            "camera",
-            "OCR",
             "Audio Reference",
             "Temporary Capture",
         )
@@ -139,6 +136,25 @@ class FrontendContractTests(unittest.TestCase):
             javascript,
         )
         self.assertIn('button.textContent = "Save Copy";', javascript)
+
+    def test_sleeve_scan_supports_triage_and_persistent_rapid_review_queue(self):
+        html = self.client.get("/").text
+        javascript = self.client.get("/static/app.js").text
+        css = self.client.get("/static/styles.css").text
+
+        self.assertIn('id="sleeve-camera"', html)
+        self.assertIn('id="rapid-scan"', html)
+        self.assertIn('id="rapid-accept"', html)
+        self.assertIn('id="rapid-review"', html)
+        self.assertIn("Why these matches?", html)
+        self.assertIn("Runout / matrix", javascript)
+        self.assertIn("Sleeve / spine clues", javascript)
+        self.assertIn('needs_review: needsReview', javascript)
+        self.assertIn("Needs review", javascript)
+        self.assertIn("Mark review complete", javascript)
+        self.assertIn("reference, not your verified pressing", javascript)
+        self.assertIn(".rapid-actions", css)
+        self.assertIn("--accent: #c9ef81", css)
 
     def test_record_detail_sections_and_track_metadata(self):
         javascript = self.client.get("/static/app.js").text

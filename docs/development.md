@@ -116,6 +116,10 @@ Configure optional development access with environment variables:
 - `DISCOGS_USER_AGENT` - optional distinctive application User-Agent.
 - `DISCOGS_TIMEOUT_SECONDS` - optional bounded request timeout; defaults to
   10 seconds.
+- `GOOGLE_VISION_API_KEY` - optional server-side Cloud Vision key for sleeve
+  photo lookup. The browser never receives this value.
+- `GOOGLE_VISION_TIMEOUT_SECONDS` - optional bounded Vision timeout; defaults
+  to 12 seconds.
 
 Example placeholder configuration in PowerShell:
 
@@ -123,6 +127,7 @@ Example placeholder configuration in PowerShell:
 $env:DISCOGS_TOKEN = "your-local-token"
 $env:DISCOGS_USER_AGENT = "VinylCatalog/1.0 (local personal catalog)"
 $env:DISCOGS_TIMEOUT_SECONDS = "10"
+$env:GOOGLE_VISION_API_KEY = "your-local-vision-key"
 ```
 
 Tests inject mocked HTTP responses and do not require a token or internet
@@ -140,6 +145,25 @@ Cataloging routes are under `/api/cataloging/discogs`:
 - `POST /compare`
 - `POST /preview`
 - `POST /import`
+
+SleeveScan routes are under `/api/cataloging/sleevescan`:
+
+- `GET /status` - Boolean provider configuration only; never returns keys.
+- `POST /search` - manual artist/album text fallback.
+- `POST /photo` - a resized JPEG (maximum 3,000,000 bytes).
+
+The photo route sends the transient JPEG to Google Cloud Vision, then uses its
+web-detection labels, OCR, and Discogs image-page matches to find an album
+master. Discogs receives search text and release/master IDs, never the photo.
+The app does not persist the photo, OCR text, or match explanation. A returned
+Discogs designated main release is displayed as reference metadata and is not
+linked as the physical Copy's pressing.
+
+Rapid-fire onboarding creates the Copy with unknown/empty optional fields and
+`pressing_status = unresolved`. The Review action also sets the persistent
+`needs_review` flag. The collection can filter those copies, and record detail
+can clear the flag after review. Schema version 5 preserves existing Copies
+with `needs_review = 0`.
 
 The workflow is search, select and compare, retrieve detail, preview, and only
 then perform an explicit confirmed import. Previews and searches create no
@@ -180,6 +204,7 @@ Start it from the repository root:
 $env:PYTHONPATH = "src"
 $env:VINYL_CATALOG_DB = "vinyl_catalog.db"
 $env:DISCOGS_TOKEN = "your-local-token"
+$env:GOOGLE_VISION_API_KEY = "your-local-vision-key"
 python -m uvicorn vinyl_catalog.api:app --host 127.0.0.1 --port 8000
 ```
 
@@ -189,10 +214,12 @@ Open the cataloging workflow at
 Frontend assets and API requests resolve relative to the application base path
 for ingress support; browser JavaScript never receives or sends the Discogs token.
 
-For a manual cataloging test, search by barcode, artist/title, or catalog
-number; select and optionally compare candidates; review release details and
-pressing questions; preview; enter Copy data; explicitly confirm; and open the
-complete imported record. Actual iPhone Safari testing is still required.
+For a manual cataloging test, take or choose a sleeve photo, confirm the likely
+album, and choose OK or Review later in rapid-fire mode. The candidate card
+keeps track titles and timings, reference matrix/runout, and spine-related
+Discogs notes visible, with a “Why these matches?” explanation. Manual barcode,
+artist/title, catalog-number, and Release ID lookups remain available. Actual
+iPhone Safari and live-provider testing are still required.
 
 Open the generated OpenAPI interface at
 [`http://127.0.0.1:8000/docs`](http://127.0.0.1:8000/docs); the JSON schema is

@@ -1,0 +1,161 @@
+import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+
+from vinyl_catalog.api import create_app
+from vinyl_catalog.sleevescan import photo_matches, search_masters
+
+
+class SleeveScanTests(unittest.TestCase):
+    def _discogs(self):
+        client = Mock()
+        client.token = "fixture"
+        client.require_token.return_value = None
+        client.get_release.return_value = {
+            "detail": {
+                "id": 42,
+                "master_id": 88,
+                "title": "Test Album",
+                "artists": [{"id": 7, "name": "Test Artist"}],
+                "year": 2024,
+                "country": "US",
+                "labels": [{"name": "Test Label", "catno": "T-42"}],
+                "formats": [{"name": "Vinyl", "qty": "1", "descriptions": ["LP"]}],
+                "images": [{"uri": "https://img.discogs.test/cover.jpg"}],
+                "identifiers": [
+                    {
+                        "type": "Matrix / Runout",
+                        "value": "T42-A",
+                        "description": "Side A runout",
+                    }
+                ],
+                "notes": "The catalog number appears on the spine.\nOther notes.",
+                "tracklist": [
+                    {"position": "A1", "title": "First Song", "duration": "3:12"},
+                    {"position": "A2", "title": "Second Song", "duration": "4:01"},
+                ],
+            },
+            "rate_limit": {},
+        }
+        client.get_master.return_value = {
+            "detail": {
+                "id": 88,
+                "title": "Test Album",
+                "main_release": 42,
+            },
+            "rate_limit": {},
+        }
+        client.search_masters.return_value = {
+            "results": [{"id": 88}],
+            "rate_limit": {},
+        }
+        return client
+
+    def test_photo_release_link_resolves_to_album_and_reference_triage(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {
+                "pagesWithMatchingImages": [
+                    {
+                        "url": "https://discogs.com.example.org/release/9",
+                        "fullMatchingImages": [{}],
+                    },
+                    {
+                        "url": "https://www.discogs.com/release/42-Test",
+                        "partialMatchingImages": [{}],
+                    },
+                ]
+            },
+            "fullTextAnnotation": {"text": "Test Artist\nTest Album"},
+        }
+
+        result = photo_matches(vision, discogs, b"photo")
+
+        self.assertEqual([item["master_id"] for item in result["matches"]], [88])
+        candidate = result["matches"][0]
+        self.assertEqual(candidate["discogs_release_id"], 42)
+        self.assertEqual(
+            candidate["reference_release"]["triage"]["tracks"][0]["duration"],
+            "3:12",
+        )
+        self.assertEqual(
+            candidate["reference_release"]["triage"]["matrix_runout"][0]["value"],
+            "T42-A",
+        )
+        self.assertIn(
+            "spine",
+            candidate["reference_release"]["triage"]["spine_clues"][0].lower(),
+        )
+        self.assertIn(
+            "pressing not verified", candidate["distinguishing_summary"].lower()
+        )
+        self.assertEqual(
+            result["explanation"]["pages"],
+            ["https://www.discogs.com/release/42"],
+        )
+
+    def test_text_fallback_deduplicates_queries_and_keeps_review_evidence(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {"bestGuessLabels": [{"label": "Test Album"}]},
+            "fullTextAnnotation": {"text": "Test Artist\nTest Album"},
+        }
+
+        result = photo_matches(vision, discogs, b"photo")
+
+        self.assertEqual(len(result["matches"]), 1)
+        self.assertEqual(
+            [item["query"] for item in result["explanation"]["searches"]],
+            ["Test Album", "Test Artist Test Album"],
+        )
+        self.assertEqual(result["explanation"]["recognizedText"], "Test Artist\nTest Album")
+        self.assertEqual(discogs.search_masters.call_count, 2)
+
+    def test_designated_main_release_is_used_even_when_not_vinyl(self):
+        discogs = self._discogs()
+        discogs.get_release.return_value["detail"]["formats"] = [
+            {"name": "CD", "qty": "1", "descriptions": ["Album"]}
+        ]
+
+        candidates = search_masters(discogs, "Test Album")
+
+        self.assertEqual(candidates[0]["discogs_release_id"], 42)
+        self.assertIn("pressing not verified", candidates[0]["distinguishing_summary"])
+
+    def test_photo_endpoint_enforces_type_and_size_without_sending_to_provider(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        vision = Mock(configured=False)
+        discogs = self._discogs()
+        client = TestClient(
+            create_app(
+                Path(directory.name) / "catalog.db",
+                discogs_client=discogs,
+                vision_client=vision,
+            )
+        )
+        with client:
+            status = client.get("/api/cataloging/sleevescan/status")
+            self.assertEqual(status.json(), {"photo": False, "discogs": True})
+            wrong_type = client.post(
+                "/api/cataloging/sleevescan/photo",
+                content=b"\xff\xd8\xffphoto",
+                headers={"Content-Type": "image/png"},
+            )
+            self.assertEqual(wrong_type.status_code, 415)
+            too_large = client.post(
+                "/api/cataloging/sleevescan/photo",
+                content=b"\xff\xd8\xff" + b"x" * 3_000_000,
+                headers={"Content-Type": "image/jpeg"},
+            )
+            self.assertEqual(too_large.status_code, 413)
+        vision.analyze.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

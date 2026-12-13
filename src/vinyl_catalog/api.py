@@ -62,6 +62,16 @@ from .service import (
     RecordNotFoundError,
     ValidationError,
 )
+from .sleevescan import MAX_PHOTO_BYTES, photo_matches, search_masters
+from .vision import (
+    GoogleVisionClient,
+    VisionAuthenticationError,
+    VisionError,
+    VisionMalformedResponseError,
+    VisionMissingConfigurationError,
+    VisionRateLimitError,
+    VisionUnavailableError,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -223,6 +233,7 @@ class ReleaseResponse(ResponseModel):
 
 
 class CopyCreate(RequestModel):
+    needs_review: StrictBool = False
     pressing_status: PressingStatus = "unresolved"
     discogs_release_id: Optional[int] = Field(default=None, gt=0)
     media_grade: Optional[Grade] = None
@@ -241,6 +252,7 @@ class CopyCreate(RequestModel):
 
 
 class CopyUpdate(RequestModel):
+    needs_review: Optional[StrictBool] = None
     pressing_status: Optional[PressingStatus] = None
     discogs_release_id: Optional[int] = Field(default=None, gt=0)
     media_grade: Optional[Grade] = None
@@ -262,6 +274,7 @@ class CopyResponse(ResponseModel):
     copy_id: str
     vinyl_id: str
     release_id: str
+    needs_review: bool
     pressing_status: PressingStatus
     discogs_release_id: Optional[int] = None
     media_grade: Optional[str] = None
@@ -406,6 +419,7 @@ class PlaybackSelectionResponse(ResponseModel):
 class CollectionItemResponse(ResponseModel):
     copy_id: str
     vinyl_id: str
+    needs_review: bool
     pressing_status: PressingStatus
     discogs_release_id: Optional[int] = None
     media_grade: Optional[str] = None
@@ -489,6 +503,7 @@ class DiscogsCompareRequest(RequestModel):
 
 
 class DiscogsImportCopy(RequestModel):
+    needs_review: StrictBool = False
     location_id: Optional[str] = None
     media_grade: Optional[Grade] = None
     sleeve_grade: Optional[Grade] = None
@@ -514,6 +529,10 @@ class DiscogsPreviewRequest(RequestModel):
 class DiscogsAlbumSelectionRequest(RequestModel):
     release_id: int = Field(gt=0)
     master_id: Optional[int] = Field(default=None, gt=0)
+
+
+class SleeveScanSearch(RequestModel):
+    query: str = Field(min_length=1, max_length=160)
 
 
 PressingAttribute = Literal[
@@ -797,6 +816,7 @@ def create_app(
     database_path: Optional[Union[str, Path]] = None,
     discogs_client: Optional[DiscogsClient] = None,
     musicbrainz_client: Optional[MusicBrainzClient] = None,
+    vision_client: Optional[GoogleVisionClient] = None,
 ) -> FastAPI:
     """Create the API app; tests may supply an isolated database path."""
     if database_path is None:
@@ -821,6 +841,7 @@ def create_app(
     )
     app.state.discogs_client = discogs_client
     app.state.musicbrainz_client = musicbrainz_client
+    app.state.vision_client = vision_client
     if os.environ.get("VINYL_CATALOG_INGRESS_ONLY") == "1":
         listener_api_key = os.environ.get("VINYL_LISTENER_API_KEY", "")
         if listener_api_key and not re.fullmatch(r"[A-Za-z0-9_-]{32,}", listener_api_key):
@@ -916,6 +937,37 @@ def create_app(
         if app.state.musicbrainz_client is None:
             app.state.musicbrainz_client = MusicBrainzClient()
         return app.state.musicbrainz_client
+
+    def vision_provider() -> GoogleVisionClient:
+        if app.state.vision_client is None:
+            app.state.vision_client = GoogleVisionClient()
+        return app.state.vision_client
+
+    def vision_error_response(error: VisionError) -> JSONResponse:
+        if isinstance(error, VisionMissingConfigurationError):
+            return _error_response(
+                503, error.code, "Photo lookup is not configured on this server."
+            )
+        if isinstance(error, VisionAuthenticationError):
+            return _error_response(
+                502, error.code,
+                "Google Cloud Vision authentication failed on the server.",
+            )
+        if isinstance(error, VisionRateLimitError):
+            return _error_response(
+                429, error.code, "Google Cloud Vision request limit was reached."
+            )
+        if isinstance(error, VisionMalformedResponseError):
+            return _error_response(
+                502, error.code, "Google Cloud Vision returned an invalid response."
+            )
+        if isinstance(error, VisionUnavailableError):
+            return _error_response(
+                503, error.code, "Could not complete Google Cloud Vision lookup."
+            )
+        return _error_response(
+            502, error.code, "The photo lookup integration encountered an error."
+        )
 
     def musicbrainz_error_response(error: MusicBrainzError) -> JSONResponse:
         if isinstance(error, MusicBrainzRateLimitError):
@@ -1831,6 +1883,57 @@ def create_app(
             )
         except DiscogsError as error:
             return provider_error_response(error)
+
+    @router.get("/cataloging/sleevescan/status")
+    def sleevescan_status():
+        discogs = discogs_provider()
+        vision = vision_provider()
+        return {
+            "photo": vision.configured,
+            "discogs": bool(discogs.token and discogs.token.strip()),
+        }
+
+    @router.post("/cataloging/sleevescan/search")
+    def sleevescan_search(body: SleeveScanSearch):
+        try:
+            return {"matches": search_masters(discogs_provider(), body.query.strip())}
+        except DiscogsError as error:
+            return provider_error_response(error)
+
+    @router.post("/cataloging/sleevescan/photo")
+    async def sleevescan_photo(request: Request):
+        if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+            return _error_response(
+                403, "cross_site_request", "Open Vinyl Catalog directly to scan a cover."
+            )
+        content_type = request.headers.get("content-type", "").split(";", 1)[0]
+        if content_type != "image/jpeg":
+            return _error_response(
+                415, "unsupported_media_type", "Choose a JPEG photo."
+            )
+        chunks = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_PHOTO_BYTES:
+                return _error_response(
+                    413, "photo_too_large", "The prepared photo is too large."
+                )
+            chunks.append(chunk)
+        image = b"".join(chunks)
+        if not image:
+            return _error_response(400, "empty_photo", "The photo upload is empty.")
+        if not image.startswith(b"\xff\xd8\xff"):
+            return _error_response(
+                415, "unsupported_media_type",
+                "Choose a photo that Safari can open as a JPEG.",
+            )
+        try:
+            return photo_matches(vision_provider(), discogs_provider(), image)
+        except DiscogsError as error:
+            return provider_error_response(error)
+        except VisionError as error:
+            return vision_error_response(error)
 
     @router.get("/cataloging/discogs/releases/{release_id}")
     def discogs_release_detail(release_id: int):

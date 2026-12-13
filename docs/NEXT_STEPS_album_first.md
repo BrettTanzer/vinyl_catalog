@@ -55,5 +55,11 @@ Test cases:
 - The record detail page offers **Fill missing durations from MusicBrainz** only when durations are missing, with accessible progress/results and candidate details for unresolved matches. It displays the primary cover, places Identifiers second, groups Pressing under Copy, and shows available per-track durations, transition metadata, identifiers, and artist credits.
 - Tests use captured MusicBrainz JSON fixtures; no live provider call or credential is needed to run the suite.
 
+## Step 1.9: SleeveScan photo onboarding
+- Google Cloud Vision web detection and OCR run server-side. The prepared JPEG, OCR text, and explanation are transient and are never saved by Vinyl Catalog.
+- Discogs page matches resolve through an album Master to its designated main release. The main release is displayed as reference metadata, not represented as the physical Copy's exact pressing.
+- Candidate triage keeps track titles/timings, matrix/runout, and Discogs spine-related notes visible. Manual barcode, artist/title, catalog-number, and direct release-ID lookup remain available.
+- Rapid photo mode selects the most likely album and offers only OK or Review later. Both actions create an unresolved Copy with default unknown/empty optional fields; Review later also sets `needs_review`, which is filterable in Collection and clearable from record detail.
+
 ## Commit plan
 One commit per step (1.1, 1.2, 1.3 + fixture, 1.4, 1.5, 1.6, 1.7). Run the full test suite before each commit. Update docs/PLAN.md checkboxes and Session log.
