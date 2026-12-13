@@ -183,7 +183,7 @@ button:disabled {
 
 .lookup-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 12px;
 }
@@ -481,11 +481,6 @@ textarea { resize: vertical; }
   padding-top: 10px;
 }
 
-.reference-warning {
-  color: var(--accent-strong);
-  font-weight: 750;
-}
-
 .reference-triage h4 {
   margin: 12px 0 4px;
 }
@@ -506,11 +501,6 @@ textarea { resize: vertical; }
   border-radius: 14px;
   padding: 14px;
   background: var(--surface);
-}
-
-.rapid-decision-note {
-  margin: 0 0 4px;
-  color: var(--muted);
 }
 
 .match-explanation {

@@ -94,6 +94,7 @@
         <button type="button" role="tab" id="tab-barcode" aria-selected="false" aria-controls="panel-barcode" data-search-method="barcode">Barcode</button>
         <button type="button" role="tab" id="tab-artist" aria-selected="false" aria-controls="panel-artist" data-search-method="artist_title">Artist and title</button>
         <button type="button" role="tab" id="tab-catalog" aria-selected="false" aria-controls="panel-catalog" data-search-method="catalog_number">Catalog number</button>
+        <button type="button" role="tab" id="tab-release-id" aria-selected="false" aria-controls="release-id-form" data-search-method="release_id">Discogs Release ID</button>
       </div>
 
       <section id="panel-photo" class="lookup-panel scan-panel" role="tabpanel" aria-labelledby="tab-photo" data-method-panel="photo">
@@ -110,9 +111,8 @@
           </div>
           <label class="toggle-control" for="rapid-scan">
             <input id="rapid-scan" type="checkbox" checked>
-            Rapid-fire mode: identify immediately and show OK / Review
+            Add Collection
           </label>
-          <p class="fine-print">The photo is sent to Google Cloud Vision only when identified. Vinyl Catalog does not save it or the recognized text.</p>
           <p id="sleeve-setup" class="fine-print" hidden></p>
         </div>
       </section>
@@ -143,15 +143,12 @@
         <button class="primary-button" type="submit">Search Discogs</button>
       </form>
 
-      <details class="direct-release">
-        <summary>Have a Discogs Release ID?</summary>
-        <form id="release-id-form" novalidate>
+      <form id="release-id-form" class="lookup-panel" role="tabpanel" aria-labelledby="tab-release-id" data-method-panel="release_id" hidden novalidate>
           <label for="release-id">Discogs Release ID</label>
           <input id="release-id" name="release_id" type="number" inputmode="numeric" min="1" required>
           <p class="field-error" id="release-id-error"></p>
           <button class="secondary-button" type="submit">Retrieve release</button>
-        </form>
-      </details>
+      </form>
 
       <details class="direct-release">
         <summary>Open an existing Copy</summary>
@@ -173,7 +170,6 @@
       <div id="candidate-results" class="candidate-grid" aria-label="Discogs candidates"></div>
       <div id="photo-text-summary" class="photo-text-summary" hidden></div>
       <div id="rapid-actions" class="rapid-actions" hidden>
-        <p id="rapid-decision-note" class="rapid-decision-note"></p>
         <button type="button" id="rapid-accept" class="primary-button">OK — create new entry</button>
         <button type="button" id="rapid-review" class="secondary-button">Review later — create and flag</button>
       </div>

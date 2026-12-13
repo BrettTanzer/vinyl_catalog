@@ -477,12 +477,7 @@ function renderCandidates() {
     if (reference) {
       const referencePanel = document.createElement("section");
       referencePanel.className = "reference-triage";
-      safeText(
-        referencePanel,
-        "p",
-        "Discogs designated main release — a reference, not your verified pressing.",
-        "reference-warning",
-      );
+      safeText(referencePanel, "h4", "Reference Release");
       const referenceDetails = document.createElement("div");
       referenceDetails.className = "metadata";
       [
@@ -522,8 +517,6 @@ function renderCandidates() {
   document.querySelector("#standard-candidate-actions").hidden = rapid;
   if (rapid) {
     selectCandidate(releaseIdForCandidate(albums[0]));
-    document.querySelector("#rapid-decision-note").textContent =
-      "OK confirms the album identity and creates an unresolved Copy. Review later creates the same Copy and adds it to the Needs review queue.";
   }
 }
 
@@ -583,12 +576,6 @@ function renderMatchExplanation(explanation, hasMatches) {
       "p",
       explanation.recognizedText,
       "recognized-text",
-    );
-    safeText(
-      photoSummary,
-      "p",
-      "Compare visible spine, label, and back-cover wording before deciding.",
-      "metadata",
     );
   }
   body.replaceChildren();

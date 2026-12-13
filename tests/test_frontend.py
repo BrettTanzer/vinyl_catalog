@@ -152,7 +152,12 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('needs_review: needsReview', javascript)
         self.assertIn("Needs review", javascript)
         self.assertIn("Mark review complete", javascript)
-        self.assertIn("reference, not your verified pressing", javascript)
+        self.assertIn("Reference Release", javascript)
+        self.assertIn('id="tab-release-id"', html)
+        self.assertIn('aria-controls="release-id-form"', html)
+        self.assertIn("Add Collection", html)
+        self.assertNotIn("Rapid-fire mode", html)
+        self.assertNotIn("reference, not your verified pressing", javascript)
         self.assertIn(".rapid-actions", css)
         self.assertIn("--accent: #c9ef81", css)
 
