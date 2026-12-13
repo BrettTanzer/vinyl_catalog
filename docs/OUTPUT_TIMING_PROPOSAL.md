@@ -787,3 +787,39 @@ runtime state.** No deployment took place in this read-only follow-up.
   already-approved fresh recovery and current-source backup checks, then update
   only Listener **1.7.2** and proxy **1.3.3**. MA and Catalog remain untouched;
   prepared live playback validation still requires a separate cue.
+
+### Narrow Listener and proxy deployment (2026-12-13)
+
+- After Brett's approval, HA created local encrypted backup **`f703a9f3`**;
+  Supervisor reported its job complete at 100%, with HA, media, share,
+  local apps source and all installed apps including Catalog, Listener, proxy
+  and MA listed. The corresponding 1.3 GiB archive was present in `/backup`.
+  Restore and independent off-device recovery were not tested.
+- Separately archived both original local app source directories to
+  `/backup/turntable_source_before_20261213.tar.gz`. Gzip integrity and hashes
+  of the six files subsequently changed matched their pre-update sources.
+  The archive is local and should be retained for rollback.
+- Compared all 17 deployed Listener runtime/build files to `efdd729` and proxy
+  app/Dockerfile to `0d7d5b3^`, normalizing line endings; all matched. Staged
+  pinned Listener `3e8a4d4` and Catalog `aea489a` source. The Listener's local
+  manifest omits the repository's optional timing-assist option and uses its
+  own slug; kept the actual manifest and changed only its version. The proxy
+  manifest was likewise preserved except version and line-ending normalization.
+- Supervisor reports `local_vinyl_listener_metadata` **1.7.2** and
+  `local_turntable_metadata` **1.3.3** started. In-memory pre/post comparisons
+  of the complete saved options, boot, watchdog and auto-update settings matched
+  for both apps; values were not printed. Listener logs show Catalog and MQTT
+  connected and audio source recovered after an initial startup-unavailable
+  message. Proxy `/metadata` returned HTTP 200 and `/artwork/runout.png` returned
+  HTTP 200, image/png, 2,141,910 bytes.
+- Each update WebSocket request returned `unknown_error` while the Supervisor
+  job continued; no duplicate update was issued. Subsequent Supervisor info
+  established each requested version started. MA **2.10.16** and Catalog
+  **0.1.0** remained started; both older Listeners remained stopped. HomeView
+  reported playing at **25%**, manual-pause helper off. The state does not
+  establish audible continuity or physical runout timing.
+- No new recording, playback command, live needle-drop/runout check, automatic
+  pause, reminder or speed-mismatch announcement was initiated. Source-timed
+  announcement remains as previously configured. Full suites pass **90 Catalog
+  / 84 Listener**. A prepared live validation requires a separate cue; the
+  output-clock and five-delivered-second requirements remain unresolved.
