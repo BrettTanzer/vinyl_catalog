@@ -263,6 +263,41 @@ def photo_matches(
     gemini: Optional[GeminiSleeveClient] = None,
 ) -> dict[str, Any]:
     discogs.require_token()
+    gemini_warning = None
+    gemini_attempted = bool(gemini is not None and gemini.configured)
+    gemini_used = False
+    gemini_fallback = None
+    if gemini_attempted:
+        try:
+            gemini_fallback = gemini.identify(image)
+        except GeminiError as error:
+            gemini_warning = str(error)
+
+    gemini_queries = []
+    if isinstance(gemini_fallback, dict):
+        artist = gemini_fallback.get("artist")
+        album = gemini_fallback.get("album")
+        if isinstance(artist, str) and isinstance(album, str):
+            combined = f"{artist.strip()} {album.strip()}".strip()
+            if combined:
+                gemini_queries.append(combined)
+        alternate_titles = gemini_fallback.get("alternate_titles")
+        if isinstance(alternate_titles, list):
+            gemini_queries.extend(
+                value.strip()
+                for value in alternate_titles
+                if isinstance(value, str) and value.strip()
+            )
+        search_queries = gemini_fallback.get("search_queries")
+        if isinstance(search_queries, list):
+            gemini_queries.extend(
+                value.strip()
+                for value in search_queries
+                if isinstance(value, str) and value.strip()
+            )
+        gemini_queries = list(dict.fromkeys(gemini_queries))[:4]
+        gemini_used = bool(gemini_queries)
+
     result = vision.analyze(image)
     web = result.get("webDetection", {})
     if not isinstance(web, dict):
@@ -286,6 +321,9 @@ def photo_matches(
         dict.fromkeys(query for query in [*labels, *entities] if query)
     )[:4]
     queries = [
+        {"query": query, "source": "gemini", "authoritative": True}
+        for query in gemini_queries
+    ] + [
         {"query": query, "source": "ocr", "authoritative": True}
         for query in ocr_queries
     ] + [
@@ -365,7 +403,9 @@ def photo_matches(
         for position, candidate in enumerate(found):
             master_id = candidate["master_id"]
             similarity = _text_match_score(candidate, query)
-            if query_data["source"] == "ocr":
+            if query_data["source"] == "gemini":
+                score = 140.0 + (40.0 * similarity)
+            elif query_data["source"] == "ocr":
                 score = (100.0 * similarity) if similarity else 0.0
             else:
                 score = 20.0 + (30.0 * similarity)
@@ -380,67 +420,6 @@ def photo_matches(
             )
             if master_id not in masters:
                 masters[master_id] = {"master_id": master_id, **candidate}
-
-    gemini_warning = None
-    gemini_used = False
-    strongest_rank = max(
-        (item["rank"] for item in evidence.values()),
-        default=0.0,
-    )
-    if gemini is not None and gemini.configured and strongest_rank < 80.0:
-        try:
-            fallback = gemini.identify(image, ocr=ocr, labels=labels)
-        except GeminiError as error:
-            gemini_warning = str(error)
-        else:
-            gemini_used = True
-            gemini_queries = []
-            artist = fallback.get("artist")
-            album = fallback.get("album")
-            if isinstance(artist, str) and isinstance(album, str):
-                combined = f"{artist.strip()} {album.strip()}".strip()
-                if combined:
-                    gemini_queries.append(combined)
-            alternate_titles = fallback.get("alternate_titles")
-            if isinstance(alternate_titles, list):
-                gemini_queries.extend(
-                    value.strip()
-                    for value in alternate_titles
-                    if isinstance(value, str) and value.strip()
-                )
-            search_queries = fallback.get("search_queries")
-            if isinstance(search_queries, list):
-                gemini_queries.extend(
-                    value.strip()
-                    for value in search_queries
-                    if isinstance(value, str) and value.strip()
-                )
-            gemini_queries = list(dict.fromkeys(gemini_queries))[:4]
-            for query in gemini_queries:
-                found = _search_master_summaries(discogs, query)
-                searches.append(
-                    {
-                        "query": query,
-                        "count": len(found),
-                        "source": "gemini",
-                        "authoritative": True,
-                    }
-                )
-                for position, candidate in enumerate(found):
-                    master_id = candidate["master_id"]
-                    similarity = _text_match_score(candidate, query)
-                    score = 140.0 + (40.0 * similarity) - (position * 0.25)
-                    current = evidence.setdefault(
-                        master_id,
-                        {"rank": 0.0, "matched_by": []},
-                    )
-                    current["rank"] += score
-                    current["matched_by"].append(f"gemini:{query}")
-                    if master_id not in masters:
-                        masters[master_id] = {
-                            "master_id": master_id,
-                            **candidate,
-                        }
 
     ranked_ids = sorted(
         masters,
@@ -474,6 +453,7 @@ def photo_matches(
             "pages": list(checked_pages.values()),
             "searches": searches,
             "geminiUsed": gemini_used,
+            "geminiAttempted": gemini_attempted,
             "geminiWarning": gemini_warning,
         },
     }

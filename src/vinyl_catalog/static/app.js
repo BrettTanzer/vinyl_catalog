@@ -618,7 +618,7 @@ function renderMatchExplanation(explanation, hasMatches) {
     const searches = document.createElement("ul");
     explanation.searches.forEach((item) => {
       const source = item.source === "gemini"
-        ? "Gemini fallback"
+        ? "Gemini"
         : item.authoritative || item.source === "ocr" ? "OCR" : "image clue";
       safeText(
         searches,
@@ -637,10 +637,13 @@ function renderMatchExplanation(explanation, hasMatches) {
     );
   }
   if (explanation.geminiUsed) {
-    safeText(body, "p", "Gemini fallback searched the weak or conflicting image clues.");
-  }
-  if (explanation.geminiWarning) {
-    safeText(body, "p", `Gemini fallback unavailable: ${explanation.geminiWarning}`, "field-error");
+    safeText(body, "p", "Gemini reviewed the sleeve photo and supplied Discogs search clues.");
+  } else if (explanation.geminiAttempted && explanation.geminiWarning) {
+    safeText(body, "p", `Gemini reviewed the photo but could not complete: ${explanation.geminiWarning}`, "field-error");
+  } else if (explanation.geminiAttempted) {
+    safeText(body, "p", "Gemini was called but returned no usable album search clues.");
+  } else {
+    safeText(body, "p", "Gemini was not configured for this scan.");
   }
 }
 

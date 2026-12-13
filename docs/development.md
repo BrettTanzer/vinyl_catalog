@@ -120,8 +120,7 @@ Configure optional development access with environment variables:
   photo lookup. The browser never receives this value.
 - `GOOGLE_VISION_TIMEOUT_SECONDS` - optional bounded Vision timeout; defaults
   to 12 seconds.
-- `GEMINI_API_KEY` - optional server-side Gemini fallback key. It is used only
-  when Vision/Discogs evidence is absent or weak.
+- `GEMINI_API_KEY` - optional server-side Gemini image-identification key.
 - `GEMINI_TIMEOUT_SECONDS` - optional bounded Gemini timeout; defaults to 20
   seconds.
 
@@ -157,16 +156,18 @@ SleeveScan routes are under `/api/cataloging/sleevescan`:
 - `POST /search` - manual artist/album text fallback.
 - `POST /photo` - a resized JPEG (maximum 3,000,000 bytes).
 
-The photo route sends the transient JPEG to Google Cloud Vision, then uses its
-web-detection labels, OCR, and Discogs image-page matches to find an album
-master. Discogs receives search text and release/master IDs, never the photo.
+The photo route sends the transient JPEG to Gemini first when it is configured.
+Gemini's grounded artist, album, and search clues become the first Discogs
+queries. Discogs must resolve those clues to an album master; Discogs receives
+search text and release/master IDs, never the photo. Cloud Vision then supplies
+independent OCR, web-detection labels, and Discogs image-page matches.
 The app does not persist the photo, OCR text, or match explanation. A returned
 Discogs designated main release is displayed as reference metadata and is not
 linked as the physical Copy's pressing.
 
-When a `GEMINI_API_KEY` is configured and the Vision/Discogs evidence is weak,
-the same transient JPEG is sent to Gemini with Google Search grounding.
-Gemini returns structured artist, album, OCR, and Discogs-query clues only;
+When a `GEMINI_API_KEY` is configured, the same transient JPEG is sent to
+Gemini with Google Search grounding before Vision is queried.
+Gemini returns structured artist, album, observed text, and Discogs-query clues;
 Catalog persists neither the photo nor Gemini's response and still resolves
 the album through Discogs. “Why these matches?” labels Gemini-derived queries.
 

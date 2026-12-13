@@ -336,6 +336,35 @@ class SleeveScanTests(unittest.TestCase):
         )
         gemini.identify.assert_called_once()
 
+    def test_configured_gemini_reviews_photo_even_with_strong_vision_match(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {
+                "pagesWithMatchingImages": [
+                    {
+                        "url": "https://www.discogs.com/release/42-Test",
+                        "fullMatchingImages": [{}],
+                    }
+                ]
+            },
+            "fullTextAnnotation": {"text": "Test Artist\nTest Album"},
+        }
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "",
+            "alternate_titles": [],
+            "search_queries": ["Test Artist Test Album"],
+        }
+
+        result = photo_matches(vision, discogs, b"photo", gemini)
+
+        gemini.identify.assert_called_once_with(b"photo")
+        self.assertTrue(result["explanation"]["geminiAttempted"])
+        self.assertTrue(result["explanation"]["geminiUsed"])
+
 
 if __name__ == "__main__":
     unittest.main()
