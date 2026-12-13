@@ -152,7 +152,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("Why these matches?", html)
         self.assertIn("item.authoritative", javascript)
         self.assertIn("image clue", javascript)
-        self.assertIn("Gemini fallback", javascript)
+        self.assertIn("Gemini reviewed", javascript)
         self.assertIn("Runout / matrix", javascript)
         self.assertIn("Sleeve / spine clues", javascript)
         self.assertIn('needs_review: needsReview', javascript)

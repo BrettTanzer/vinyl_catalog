@@ -365,6 +365,126 @@ class SleeveScanTests(unittest.TestCase):
         self.assertTrue(result["explanation"]["geminiAttempted"])
         self.assertTrue(result["explanation"]["geminiUsed"])
 
+    def test_discogs_validated_gemini_match_outranks_wrong_ocr_and_image_clues(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {
+                "bestGuessLabels": [{"label": "Wrong Image Guess"}],
+            },
+            "fullTextAnnotation": {
+                "text": "Wrong Artist\nWrong Album"
+            },
+        }
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "Test Artist Test Album",
+            "alternate_titles": [],
+            "search_queries": ["Test Artist Test Album"],
+        }
+        discogs.search_masters.side_effect = lambda query: {
+            "results": (
+                [{"id": 88, "title": "Test Artist - Test Album"}]
+                if "Test Artist" in query
+                else [{"id": 99, "title": "Wrong Artist - Wrong Album"}]
+            ),
+            "rate_limit": {},
+        }
+        discogs.get_master.side_effect = lambda master_id: {
+            "detail": {
+                "id": master_id,
+                "title": "Test Album" if master_id == 88 else "Wrong Album",
+                "main_release": 42 if master_id == 88 else 43,
+            },
+            "rate_limit": {},
+        }
+        discogs.get_release.side_effect = lambda release_id: {
+            "detail": {
+                "id": release_id,
+                "master_id": 88 if release_id == 42 else 99,
+                "title": "Test Album" if release_id == 42 else "Wrong Album",
+                "artists": [
+                    {
+                        "name": (
+                            "Test Artist"
+                            if release_id == 42
+                            else "Wrong Artist"
+                        )
+                    }
+                ],
+                "formats": [{"name": "Vinyl"}],
+                "tracklist": [],
+            },
+            "rate_limit": {},
+        }
+
+        result = photo_matches(vision, discogs, b"photo", gemini)
+
+        self.assertEqual(result["matches"][0]["master_id"], 88)
+        self.assertTrue(
+            any(
+                source.startswith("gemini:")
+                for source in result["matches"][0]["match_evidence"]["matched_by"]
+            )
+        )
+
+    def test_single_discogs_album_from_gemini_outranks_broad_gemini_query(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {}
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Exact Artist",
+            "album": "Exact Album",
+            "observed_text": "",
+            "alternate_titles": [],
+            "search_queries": ["Exact Artist Exact Album", "Broad Album"],
+        }
+        discogs.search_masters.side_effect = lambda query: {
+            "results": (
+                [{"id": 88, "title": "Exact Artist - Exact Album"}]
+                if query == "Exact Artist Exact Album"
+                else [
+                    {"id": 99, "title": "Broad Artist - Broad Album"},
+                    {"id": 98, "title": "Other Artist - Broad Album"},
+                ]
+            ),
+            "rate_limit": {},
+        }
+        discogs.get_master.side_effect = lambda master_id: {
+            "detail": {
+                "id": master_id,
+                "title": "Exact Album" if master_id == 88 else "Broad Album",
+                "main_release": master_id + 100,
+            },
+            "rate_limit": {},
+        }
+        discogs.get_release.side_effect = lambda release_id: {
+            "detail": {
+                "id": release_id,
+                "master_id": release_id - 100,
+                "title": "Exact Album" if release_id == 188 else "Broad Album",
+                "artists": [
+                    {
+                        "name": (
+                            "Exact Artist"
+                            if release_id == 188
+                            else "Broad Artist"
+                        )
+                    }
+                ],
+                "formats": [{"name": "Vinyl"}],
+                "tracklist": [],
+            },
+            "rate_limit": {},
+        }
+
+        result = photo_matches(vision, discogs, b"photo", gemini)
+
+        self.assertEqual(result["matches"][0]["master_id"], 88)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -404,7 +404,11 @@ def photo_matches(
             master_id = candidate["master_id"]
             similarity = _text_match_score(candidate, query)
             if query_data["source"] == "gemini":
-                score = 140.0 + (40.0 * similarity)
+                score = (
+                    240.0 + (40.0 * similarity)
+                    if len(found) == 1
+                    else 140.0 + (40.0 * similarity)
+                )
             elif query_data["source"] == "ocr":
                 score = (100.0 * similarity) if similarity else 0.0
             else:
@@ -424,6 +428,10 @@ def photo_matches(
     ranked_ids = sorted(
         masters,
         key=lambda master_id: (
+            any(
+                source.startswith("gemini:")
+                for source in evidence[master_id]["matched_by"]
+            ),
             evidence[master_id]["rank"],
             -masters[master_id].get("master_id", 0),
         ),
