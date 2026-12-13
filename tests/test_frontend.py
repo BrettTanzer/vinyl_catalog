@@ -23,6 +23,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertEqual(entry.status_code, 200)
         self.assertIn("text/html", entry.headers["content-type"])
         self.assertIn("Vinyl Catalog", entry.text)
+        self.assertIn("© 2026 MoxyAI LLC", entry.text)
 
         catalog = self.client.get("/catalog")
         self.assertEqual(catalog.status_code, 200)
@@ -100,9 +101,6 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("https://", css)
 
         prohibited = (
-            "photo upload",
-            "camera",
-            "OCR",
             "Audio Reference",
             "Temporary Capture",
         )
@@ -139,6 +137,40 @@ class FrontendContractTests(unittest.TestCase):
             javascript,
         )
         self.assertIn('button.textContent = "Save Copy";', javascript)
+
+    def test_sleeve_scan_supports_triage_and_persistent_rapid_review_queue(self):
+        html = self.client.get("/").text
+        javascript = self.client.get("/static/app.js").text
+        css = self.client.get("/static/styles.css").text
+
+        self.assertIn('id="sleeve-camera"', html)
+        self.assertIn('id="rapid-scan"', html)
+        self.assertNotIn("One photo, one likely album", html)
+        self.assertNotIn("Start with the sleeve", html)
+        self.assertIn('id="rapid-accept"', html)
+        self.assertIn('id="rapid-review"', html)
+        self.assertIn("Why these matches?", html)
+        self.assertIn("item.authoritative", javascript)
+        self.assertIn("image clue", javascript)
+        self.assertIn("Gemini reviewed", javascript)
+        self.assertIn("Runout / matrix", javascript)
+        self.assertIn("Sleeve / spine clues", javascript)
+        self.assertIn('needs_review: needsReview', javascript)
+        self.assertIn("Needs review", javascript)
+        self.assertIn("Mark review complete", javascript)
+        self.assertIn("Reference Release", javascript)
+        self.assertIn('id="tab-release-id"', html)
+        self.assertIn('aria-controls="release-id-form"', html)
+        self.assertIn("Add Collection", html)
+        self.assertNotIn("Rapid-fire mode", html)
+        self.assertNotIn("Photo lookup needs a Google Cloud Vision API key", html)
+        self.assertNotIn("Live lookup needs a Discogs token", javascript)
+        self.assertNotIn("reference, not your verified pressing", javascript)
+        self.assertIn(".rapid-actions", css)
+        self.assertIn("overflow-y: auto", css)
+        self.assertIn("scrollbar-width: none", css)
+        self.assertIn("overflow-x: hidden", css)
+        self.assertIn("--accent: #c9ef81", css)
 
     def test_record_detail_sections_and_track_metadata(self):
         javascript = self.client.get("/static/app.js").text

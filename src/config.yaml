@@ -1,5 +1,5 @@
 name: "Vinyl Catalog"
-version: "0.1.0"
+version: "0.2.6"
 slug: "vinyl_catalog"
 description: "Persistent vinyl collection catalog."
 arch:
@@ -14,7 +14,11 @@ panel_title: "Vinyl Catalog"
 panel_icon: "mdi:album"
 options:
   discogs_token: ""
+  google_vision_api_key: ""
+  gemini_api_key: ""
   listener_api_key: ""
 schema:
   discogs_token: password?
+  google_vision_api_key: password?
+  gemini_api_key: password?
   listener_api_key: password?

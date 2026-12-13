@@ -3,16 +3,18 @@
 **Status:** Current architecture and implementation specification
 **Scope:** Canonical product, data, and deployment architecture  
 **Implementation status:** Phase 1 is merged to `main` via PR #1
-(merge commit `548293a`). SQLite migrations through version 3, the
+(merge commit `548293a`). SQLite migrations through version 5, the
 `CatalogService`, the local FastAPI API, Discogs cataloging, conservative
 MusicBrainz reference-duration enrichment, and a mobile collection-management
 UI with album-first add, collection browse/search, location editing, pressing
-refinement, and per-track reference details are implemented. Listener-driven
-identification, media upload, and Home Assistant packaging are absent from the
-merged baseline. Integration-branch work adds migration 004, manual playback
-selection, and experimental Home Assistant packaging tested on HA Green with a
-test database; Listener-driven identification remains unimplemented.
-Cover-photo-assisted album search is deferred. See
+refinement, and per-track reference details are implemented. The onboarding UI
+also supports SleeveScan photo lookup through Google Cloud Vision and Discogs.
+Photos and OCR evidence are transient: they are not persisted with the catalog.
+Listener-driven identification and persistent media upload remain absent from
+the merged baseline. Integration-branch work adds migration 005, review-flagged
+rapid onboarding, manual playback selection, and experimental Home Assistant
+packaging tested on HA Green with a test database; Listener-driven
+identification remains unimplemented. See
 [development.md](./development.md). This document does not define SQLite DDL.
 
 ## 1. Purpose

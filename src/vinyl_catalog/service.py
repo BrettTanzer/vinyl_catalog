@@ -786,6 +786,7 @@ class CatalogService:
             "loaned_to",
             "loaned_at",
             "loan_notes",
+            "needs_review",
         )
         self._reject_unknown_fields(values, allowed)
         merged = {
@@ -802,6 +803,7 @@ class CatalogService:
             "loaned_to": None,
             "loaned_at": None,
             "loan_notes": None,
+            "needs_review": 0,
         }
         if current is not None:
             merged.update({field: current[field] for field in merged})
@@ -834,6 +836,9 @@ class CatalogService:
             ("media_condition_notes", "sleeve_condition_notes", "loaned_to", "loan_notes"),
         )
         merged["sealed"] = _boolean_integer(merged["sealed"], "sealed")
+        merged["needs_review"] = _boolean_integer(
+            merged["needs_review"], "needs_review"
+        )
         if merged["playable_status"] not in (
             "playable",
             "sealed",
@@ -1973,6 +1978,7 @@ class CatalogService:
             SELECT
                 copy.copy_id,
                 copy.vinyl_id,
+                copy.needs_review,
                 copy.pressing_status,
                 copy.discogs_release_id,
                 copy.media_grade,

@@ -234,6 +234,21 @@ class DiscogsClient:
             "rate_limit": self._rate_limit_info(headers),
         }
 
+    def search_masters(self, query: str, *, per_page: int = 6) -> dict[str, Any]:
+        payload, headers = self._request(
+            "/database/search",
+            {"type": "master", "q": query, "per_page": per_page},
+        )
+        results = payload.get("results")
+        if not isinstance(results, list):
+            raise MalformedResponseError(
+                "Discogs master search response did not contain a result list",
+            )
+        return {
+            "results": results,
+            "rate_limit": self._rate_limit_info(headers),
+        }
+
     def get_master(self, master_id: int) -> dict[str, Any]:
         if isinstance(master_id, bool) or not isinstance(master_id, int) or master_id < 1:
             raise ValueError("Discogs master ID must be a positive integer")

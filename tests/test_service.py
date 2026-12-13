@@ -193,6 +193,10 @@ class CatalogServiceTests(unittest.TestCase):
         copy = self.service.create_copy(release["release_id"])
         self.assertEqual(copy["pressing_status"], "unresolved")
         self.assertIsNone(copy["discogs_release_id"])
+        self.assertEqual(copy["needs_review"], 0)
+
+        queued = self.service.update_copy(copy["copy_id"], needs_review=True)
+        self.assertEqual(queued["needs_review"], 1)
 
         updated = self.service.update_copy(
             copy["copy_id"],
@@ -354,7 +358,7 @@ class CatalogServiceTests(unittest.TestCase):
         metadata = self.service.get_catalog_metadata()
         updated = self.service.update_catalog_name("Brett's Records")
         self.assertEqual(updated["catalog_id"], metadata["catalog_id"])
-        self.assertEqual(updated["schema_version"], 4)
+        self.assertEqual(updated["schema_version"], 5)
         self.assertEqual(updated["catalog_name"], "Brett's Records")
         self.service.create_album("Blue Album")
         self.assertEqual(len(self.service.search_albums_by_title("blue")), 1)

@@ -2,9 +2,13 @@
 
 const state = {
   activeStep: "collection",
-  searchMethod: "barcode",
+  searchMethod: "photo",
   searchQuery: null,
   candidates: [],
+  matchExplanation: null,
+  photoFile: null,
+  photoUrl: null,
+  photoRapidMode: true,
   comparisonIds: [],
   selectedReleaseId: null,
   selectedCandidate: null,
@@ -257,6 +261,8 @@ async function submitSearch(method, values) {
       body: JSON.stringify(payload),
     });
     state.candidates = Array.isArray(response.candidates) ? response.candidates : [];
+    state.matchExplanation = null;
+    renderMatchExplanation(null, state.candidates.length > 0);
     document.querySelector("#submitted-query").textContent =
       `Query: ${formatSubmittedQuery(method, values)}`;
     renderCandidates();
@@ -265,6 +271,143 @@ async function submitSearch(method, values) {
     showError(error.message, error.code);
   } finally {
     setStatus("");
+  }
+}
+
+function selectSleevePhoto(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = "";
+  if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+  state.photoFile = file;
+  state.photoUrl = URL.createObjectURL(file);
+  const preview = document.querySelector("#sleeve-preview");
+  preview.src = state.photoUrl;
+  preview.hidden = false;
+  document.querySelector(".scan-art").hidden = true;
+  document.querySelector("#identify-sleeve").hidden = false;
+  setStatus("Photo selected. Preparing it for cover lookup.");
+  if (document.querySelector("#rapid-scan").checked) {
+    identifySleeve();
+  }
+}
+
+async function jpegFromSleevePhoto(file) {
+  const image = new Image();
+  image.src = state.photoUrl;
+  try {
+    await image.decode();
+  } catch (_error) {
+    throw new Error("This browser could not open the photo. Try the camera again.");
+  }
+  const scale = Math.min(
+    1,
+    1500 / Math.max(image.naturalWidth, image.naturalHeight),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("This browser could not prepare the photo.");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!jpeg || jpeg.size > 3_000_000) {
+    throw new Error(`Could not prepare ${file.name}. Try another photo.`);
+  }
+  return jpeg;
+}
+
+async function identifySleeve() {
+  if (!state.photoFile || state.loading) return;
+  state.loading = true;
+  clearError();
+  invalidateDownstream("search");
+  state.matchExplanation = null;
+  document.querySelector("#identify-sleeve").disabled = true;
+  setStatus("Analyzing the sleeve with Google and checking Discogs…", true);
+  try {
+    const photo = await jpegFromSleevePhoto(state.photoFile);
+    const response = await apiRequest(
+      "/api/cataloging/sleevescan/photo",
+      {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: photo,
+      },
+      30000,
+    );
+    state.candidates = Array.isArray(response.matches) ? response.matches : [];
+    state.matchExplanation = response.explanation || null;
+    state.searchMethod = "photo";
+    document.querySelector("#submitted-query").textContent =
+      response.hint ? `Photo hint: ${response.hint}` : "Photo lookup";
+    renderMatchExplanation(
+      state.matchExplanation,
+      state.candidates.length > 0,
+    );
+    renderCandidates();
+    goToStep("candidates");
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    state.loading = false;
+    document.querySelector("#identify-sleeve").disabled = false;
+    setStatus("");
+  }
+}
+
+function resetPhotoCapture() {
+  if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+  state.photoFile = null;
+  state.photoUrl = null;
+  state.candidates = [];
+  state.matchExplanation = null;
+  Object.assign(state, clearCandidateSelection(state));
+  document.querySelector("#sleeve-camera").value = "";
+  document.querySelector("#sleeve-library").value = "";
+  document.querySelector("#sleeve-preview").hidden = true;
+  document.querySelector(".scan-art").hidden = false;
+  document.querySelector("#identify-sleeve").hidden = true;
+  document.querySelector("#candidate-results").replaceChildren();
+  document.querySelector("#rapid-actions").hidden = true;
+  switchSearchMethod("photo");
+  goToStep("find");
+  document.querySelector("#sleeve-camera").focus();
+}
+
+async function rapidCreateCopy(needsReview) {
+  if (state.loading || !canSelectPhysicalRecord(state)) return;
+  state.loading = true;
+  document.querySelector("#rapid-accept").disabled = true;
+  document.querySelector("#rapid-review").disabled = true;
+  setStatus(needsReview ? "Saving Copy for review later…" : "Creating new Copy…", true);
+  try {
+    const response = await apiRequest("/api/cataloging/discogs/import", {
+      method: "POST",
+      body: JSON.stringify({
+        release_id: state.selectedReleaseId,
+        confirmed: true,
+        copy: {
+          needs_review: needsReview,
+          location_id: null,
+          sealed: false,
+          playable_status: "unknown",
+        },
+      }),
+    });
+    const vinylId = response.copy?.vinyl_id || "The Copy";
+    resetPhotoCapture();
+    setStatus(
+      needsReview
+        ? `${vinylId} saved to Needs review. Ready for the next sleeve.`
+        : `${vinylId} created. Ready for the next sleeve.`,
+    );
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    state.loading = false;
+    document.querySelector("#rapid-accept").disabled = false;
+    document.querySelector("#rapid-review").disabled = false;
   }
 }
 
@@ -293,7 +436,12 @@ function renderCandidates() {
   });
   empty.hidden = albums.length !== 0;
 
-  albums.forEach((candidate) => {
+  const rapid = state.searchMethod === "photo"
+    && document.querySelector("#rapid-scan").checked
+    && albums.length > 0;
+  const visibleAlbums = rapid ? albums.slice(0, 1) : albums;
+
+  visibleAlbums.forEach((candidate) => {
     const releaseId = normalizeDiscogsReleaseId(candidate.discogs_release_id);
     const masterId = normalizeDiscogsReleaseId(candidate.master_id);
     const card = document.createElement("article");
@@ -325,6 +473,28 @@ function renderCandidates() {
     });
     content.appendChild(metadata);
 
+    const reference = candidate.reference_release;
+    if (reference) {
+      const referencePanel = document.createElement("section");
+      referencePanel.className = "reference-triage";
+      safeText(referencePanel, "h4", "Reference Release");
+      const referenceDetails = document.createElement("div");
+      referenceDetails.className = "metadata";
+      [
+        ["Release", reference.discogs_release_id],
+        ["Year", reference.year],
+        ["Country", reference.country],
+        ["Catalog no.", joinValues(reference.catalog_numbers)],
+      ].forEach(([label, value]) => {
+        if (value !== null && value !== undefined && value !== "") {
+          safeText(referenceDetails, "span", `${label}: ${value}`);
+        }
+      });
+      referencePanel.appendChild(referenceDetails);
+      renderTriage(referencePanel, reference.triage);
+      content.appendChild(referencePanel);
+    }
+
     const actions = document.createElement("div");
     actions.className = "card-actions";
     const radioLabel = document.createElement("label");
@@ -342,6 +512,141 @@ function renderCandidates() {
     card.appendChild(content);
     container.appendChild(card);
   });
+
+  document.querySelector("#rapid-actions").hidden = !rapid;
+  document.querySelector("#standard-candidate-actions").hidden = rapid;
+  if (rapid) {
+    selectCandidate(releaseIdForCandidate(albums[0]));
+  }
+}
+
+function releaseIdForCandidate(candidate) {
+  return normalizeDiscogsReleaseId(candidate?.discogs_release_id);
+}
+
+function renderTriage(parent, triage) {
+  if (!triage) return;
+  const tracks = Array.isArray(triage.tracks) ? triage.tracks : [];
+  if (tracks.length) {
+    safeText(parent, "h4", "Tracks and timings");
+    const list = safeText(parent, "ol", "", "triage-tracks");
+    list.replaceChildren();
+    tracks.forEach((track) => {
+      safeText(
+        list,
+        "li",
+        `${track.position ? `${track.position} ` : ""}${track.title || "Untitled"}${track.duration ? ` — ${track.duration}` : ""}`,
+      );
+    });
+  }
+  const matrix = Array.isArray(triage.matrix_runout) ? triage.matrix_runout : [];
+  safeText(parent, "h4", "Runout / matrix");
+  safeText(
+    parent,
+    "p",
+    matrix.length
+      ? matrix.map((item) => item.description
+        ? `${item.description}: ${item.value}`
+        : item.value).join("\n")
+      : "Discogs did not provide runout text for this reference release.",
+    matrix.length ? "triage-lines" : "metadata",
+  );
+  const spineClues = Array.isArray(triage.spine_clues) ? triage.spine_clues : [];
+  safeText(parent, "h4", "Sleeve / spine clues");
+  safeText(
+    parent,
+    "p",
+    spineClues.length
+      ? spineClues.join("\n")
+      : "No spine-specific wording was present in the Discogs release notes.",
+    spineClues.length ? "triage-lines" : "metadata",
+  );
+}
+
+function renderMatchExplanation(explanation, hasMatches) {
+  const panel = document.querySelector("#match-explanation");
+  const body = document.querySelector("#match-evidence");
+  const photoSummary = document.querySelector("#photo-text-summary");
+  photoSummary.replaceChildren();
+  photoSummary.hidden = !(explanation && explanation.recognizedText);
+  if (!photoSummary.hidden) {
+    safeText(photoSummary, "h3", "Photo text to compare");
+    safeText(
+      photoSummary,
+      "p",
+      explanation.recognizedText,
+      "recognized-text",
+    );
+  }
+  body.replaceChildren();
+  panel.hidden = !explanation;
+  panel.open = false;
+  if (!explanation) return;
+  safeText(body, "h3", "What Google Cloud Vision found");
+  safeText(
+    body,
+    "p",
+    `Best guesses: ${(explanation.labels || []).join("; ") || "None returned."}`,
+  );
+  safeText(body, "p", "Text Gemini read from the photo (including visible spine wording):");
+  safeText(
+    body,
+    "p",
+    explanation.recognizedText
+      ? `${explanation.recognizedText}${explanation.textTruncated ? "…" : ""}`
+      : "No readable text returned.",
+    "recognized-text",
+  );
+  safeText(body, "h3", "What Vinyl Catalog checked on Discogs");
+  if ((explanation.pages || []).length) {
+    const pages = document.createElement("ul");
+    explanation.pages.forEach((url) => {
+      const safeUrl = safeExternalUrl(url);
+      if (!safeUrl) return;
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = safeUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = new URL(safeUrl).pathname.replace(/^\//, "");
+      item.appendChild(link);
+      pages.appendChild(item);
+    });
+    body.appendChild(pages);
+  }
+  if ((explanation.searches || []).length) {
+    const searches = document.createElement("ul");
+    explanation.searches.forEach((item) => {
+      const source = item.source === "gemini"
+        ? "Gemini"
+        : item.source === "gemini_text"
+          ? "Gemini text"
+          : item.authoritative || item.source === "ocr" ? "OCR" : "image clue";
+      safeText(
+        searches,
+        "li",
+        `${source}: “${item.query}” — ${item.count} candidate albums`,
+      );
+    });
+    body.appendChild(searches);
+  } else {
+    safeText(
+      body,
+      "p",
+      hasMatches
+        ? "A Discogs image page led to an album."
+        : "No text search was run because Google returned no usable text or guesses.",
+    );
+  }
+  if (explanation.geminiUsed) {
+    safeText(body, "p", "Gemini reviewed the sleeve photo and supplied Discogs search clues.");
+  } else if (explanation.geminiAttempted && explanation.geminiWarning) {
+    safeText(body, "p", `Gemini reviewed the photo but could not complete: ${explanation.geminiWarning}`, "field-error");
+  } else if (explanation.geminiAttempted) {
+    safeText(body, "p", "Gemini was called but returned no usable album search clues.");
+  } else {
+    safeText(body, "p", "Gemini was not configured for this scan.");
+  }
 }
 
 function selectCandidate(releaseId) {
@@ -418,6 +723,7 @@ function renderCollection() {
   const query = document.querySelector("#collection-search").value.trim().toLocaleLowerCase();
   const locationId = document.querySelector("#collection-location-filter").value;
   const pressingStatus = document.querySelector("#collection-pressing-filter").value;
+  const reviewFilter = document.querySelector("#collection-review-filter").value;
   const results = document.querySelector("#collection-results");
   results.replaceChildren();
 
@@ -431,7 +737,8 @@ function renderCollection() {
     ].filter(Boolean).join(" ").toLocaleLowerCase();
     return (!query || searchable.includes(query))
       && (!locationId || item.location_id === locationId)
-      && (!pressingStatus || item.pressing_status === pressingStatus);
+      && (!pressingStatus || item.pressing_status === pressingStatus)
+      && (!reviewFilter || String(Boolean(item.needs_review)) === reviewFilter);
   });
 
   const count = document.querySelector("#collection-count");
@@ -478,6 +785,9 @@ function renderCollection() {
     safeText(details, "p", `VINYL ID: ${item.vinyl_id}`, "metadata");
     safeText(details, "p", `Location: ${item.location_name || "Not set"}`, "metadata");
     safeText(details, "p", `Pressing: ${item.pressing_status}`, "metadata");
+    if (item.needs_review) {
+      safeText(details, "p", "Needs review", "review-badge");
+    }
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
@@ -869,6 +1179,33 @@ function renderRecord(record) {
     if (value) safeText(copyMetadata, "span", `${label}: ${value}`);
   });
   copySection.appendChild(copyMetadata);
+  if (record.copy?.needs_review) {
+    safeText(copySection, "p", "Needs review", "review-badge");
+    const reviewedButton = safeText(
+      copySection,
+      "button",
+      "Mark review complete",
+      "secondary-button",
+    );
+    reviewedButton.type = "button";
+    reviewedButton.addEventListener("click", async () => {
+      clearError();
+      reviewedButton.disabled = true;
+      setStatus("Removing this Copy from the review queue…", true);
+      try {
+        await apiRequest(`/api/copies/${encodeURIComponent(record.copy.copy_id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ needs_review: false }),
+        });
+        await openCatalogRecord(record.copy.vinyl_id);
+      } catch (error) {
+        reviewedButton.disabled = false;
+        showError(error.message, error.code);
+      } finally {
+        setStatus("");
+      }
+    });
+  }
 
   const pressingSection = document.createElement("section");
   pressingSection.className = "copy-pressing pressing-identification";
@@ -1325,11 +1662,15 @@ function formatDuration(milliseconds) {
 }
 
 function resetWorkflow() {
+  if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
   Object.assign(state, {
     activeStep: "find",
-    searchMethod: "barcode",
+    searchMethod: "photo",
     searchQuery: null,
     candidates: [],
+    matchExplanation: null,
+    photoFile: null,
+    photoUrl: null,
     comparisonIds: [],
     selectedReleaseId: null,
     selectedCandidate: null,
@@ -1341,15 +1682,23 @@ function resetWorkflow() {
     currentRecord: null,
     loading: false,
   });
+  document.querySelector("#sleeve-preview").removeAttribute("src");
   document.querySelectorAll("form").forEach((form) => form.reset());
+  document.querySelector("#sleeve-camera").value = "";
+  document.querySelector("#sleeve-library").value = "";
+  document.querySelector("#sleeve-preview").hidden = true;
+  document.querySelector(".scan-art").hidden = false;
+  document.querySelector("#identify-sleeve").hidden = true;
+  document.querySelector("#rapid-scan").checked = true;
   document.querySelector("#candidate-results").replaceChildren();
   document.querySelector("#submitted-query").textContent = "";
   document.querySelector("#selected-album").textContent = "";
-  switchSearchMethod("barcode");
+  renderMatchExplanation(null, false);
+  switchSearchMethod("photo");
   updateLoanFields();
   goToStep("find");
   setStatus("");
-  document.querySelector("#barcode").focus();
+  document.querySelector("#sleeve-camera").focus();
 }
 
 document.querySelectorAll("[data-search-method]").forEach((tab) => {
@@ -1414,6 +1763,12 @@ document.querySelector("#collection-clear-empty").addEventListener("click", () =
 });
 document.querySelector("#collection-location-filter").addEventListener("change", renderCollection);
 document.querySelector("#collection-pressing-filter").addEventListener("change", renderCollection);
+document.querySelector("#collection-review-filter").addEventListener("change", renderCollection);
+document.querySelector("#sleeve-camera").addEventListener("change", selectSleevePhoto);
+document.querySelector("#sleeve-library").addEventListener("change", selectSleevePhoto);
+document.querySelector("#identify-sleeve").addEventListener("click", identifySleeve);
+document.querySelector("#rapid-accept").addEventListener("click", () => rapidCreateCopy(false));
+document.querySelector("#rapid-review").addEventListener("click", () => rapidCreateCopy(true));
 
 document.querySelector("#select-album").addEventListener("click", async () => {
   if (!canSelectPhysicalRecord(state)) return;
