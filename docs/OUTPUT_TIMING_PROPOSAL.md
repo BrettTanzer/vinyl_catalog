@@ -740,3 +740,50 @@ needs authoritative expected-speed information or explicit user selection.
   before any backup, file transfer, rebuild or restart; current app health,
   options and recoverable backups remain unverified. The cause of this access
   failure is unknown. Do not bypass the denied API or infer that an app failed.
+
+### App-management access investigation (2026-12-13)
+
+**Finding: the initial REST access blocker is resolved; recovery checks are
+still pending. Confidence: high for the observed API behavior and reported
+runtime state.** No deployment took place in this read-only follow-up.
+
+- Normal Settings > Apps loads the installed app list. The browser's existing
+  authenticated `hass.callWS({type: "supervisor/api", endpoint: "/addons",
+  method: "get"})` succeeds, as do individual `/addons/<slug>/info` reads.
+  This is authorized access, not a token or permission workaround.
+- Core's REST `config` read succeeds and reports **2026.11.2**; Listener log
+  reads through the HTTP proxy also succeed. These observations do not support
+  an expired account session as the cause of the previous app-list 401.
+- The [published Core 2026.11.2 HTTP proxy source](https://github.com/home-assistant/core/blob/2026.11.2/homeassistant/components/hassio/http.py)
+  defines `PATHS_ADMIN` and checks it in `HassIOView._handle`. It excludes
+  `addons` and `addons/<slug>/info`, returning HTTP 401 for those requests even
+  for an authenticated administrator, but permits `addons/<slug>/logs`.
+  This explains the observed route-dependent behavior. The published version
+  matches the reported Core version; loaded Core source bytes were not inspected.
+- Supervisor reports these active identities unchanged:
+  `local_vinyl_listener_metadata` **1.6.7-metadata1**,
+  `local_turntable_metadata` **1.3.2**,
+  `d5369777_music_assistant` **2.10.16**, and
+  `local_vinyl_catalog` **0.1.0**, all `started`.
+  Both other installed Listeners report `stopped`. These are management-state
+  observations, not new proof of recognition or audible playback.
+- Active Listener info confirms `debug_mode`, `gap_shadow_enabled`,
+  `focused_playback_enabled` and `catalog_enabled` are true, with network-stream
+  input. Preserve saved options during the approved narrow deployment; do not
+  apply repository defaults or silently disable existing debug/shadow settings.
+  Secret option values were neither returned in the tool result nor changed.
+- Backup list and info reads succeed. The two newest recovery backups,
+  **`fbc92aee`** and **`2983c739`**, contain only MA and the active Listener,
+  no folders and no Home Assistant data; both report unprotected. The inspected
+  older **`11641cc5`** contains only MA. These are metadata observations, not
+  archive-content or restore validation. They do not satisfy current
+  proxy/Catalog/media recovery coverage.
+- The user's Terminal readability request was handled only in the browser:
+  viewport **1000x760** rather than **876x7000**, font **18 px** rather than
+  **13 px**, and fitted terminal **79x32** rather than **83x436**. No shell
+  command was entered. No credential, permission, HA option, playback, volume
+  or service was changed; no fresh backup or source transfer was started.
+- Full suites still pass **90 Catalog / 84 Listener**. Next: complete the
+  already-approved fresh recovery and current-source backup checks, then update
+  only Listener **1.7.2** and proxy **1.3.3**. MA and Catalog remain untouched;
+  prepared live playback validation still requires a separate cue.
