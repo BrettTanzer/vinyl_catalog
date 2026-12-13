@@ -617,7 +617,12 @@ function renderMatchExplanation(explanation, hasMatches) {
   if ((explanation.searches || []).length) {
     const searches = document.createElement("ul");
     explanation.searches.forEach((item) => {
-      safeText(searches, "li", `“${item.query}” — ${item.count} candidate albums`);
+      const source = item.authoritative ? "OCR" : item.source === "ocr" ? "OCR" : "image clue";
+      safeText(
+        searches,
+        "li",
+        `${source}: “${item.query}” — ${item.count} candidate albums`,
+      );
     });
     body.appendChild(searches);
   } else {
@@ -625,7 +630,7 @@ function renderMatchExplanation(explanation, hasMatches) {
       body,
       "p",
       hasMatches
-        ? "No text search was needed because a matching Discogs image page led to an album."
+        ? "A Discogs image page led to an album."
         : "No text search was run because Google returned no usable text or guesses.",
     );
   }

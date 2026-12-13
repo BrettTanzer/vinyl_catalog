@@ -59,6 +59,7 @@ Test cases:
 - Google Cloud Vision web detection and OCR run server-side. The prepared JPEG, OCR text, and explanation are transient and are never saved by Vinyl Catalog.
 - Discogs page matches resolve through an album Master to its designated main release. The main release is displayed as reference metadata, not represented as the physical Copy's exact pressing.
 - Candidate triage keeps track titles/timings, matrix/runout, and Discogs spine-related notes visible. Manual barcode, artist/title, catalog-number, and direct release-ID lookup remain available.
+- Every photo lookup searches Discogs from OCR-derived artist/title text even when Google Vision also found an image-page match. OCR-backed results outrank conflicting visual guesses, and the explanation reports whether each query came from OCR or an image clue.
 - Rapid photo mode selects the most likely album and offers only OK or Review later. Both actions create an unresolved Copy with default unknown/empty optional fields; Review later also sets `needs_review`, which is filterable in Collection and clearable from record detail.
 
 ## Commit plan

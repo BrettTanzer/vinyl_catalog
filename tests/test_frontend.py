@@ -150,6 +150,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('id="rapid-accept"', html)
         self.assertIn('id="rapid-review"', html)
         self.assertIn("Why these matches?", html)
+        self.assertIn("item.authoritative", javascript)
+        self.assertIn("image clue", javascript)
         self.assertIn("Runout / matrix", javascript)
         self.assertIn("Sleeve / spine clues", javascript)
         self.assertIn('needs_review: needsReview', javascript)

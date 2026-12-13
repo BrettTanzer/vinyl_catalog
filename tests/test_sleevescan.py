@@ -97,6 +97,12 @@ class SleeveScanTests(unittest.TestCase):
             result["explanation"]["pages"],
             ["https://www.discogs.com/release/42"],
         )
+        self.assertTrue(
+            any(
+                search["authoritative"]
+                for search in result["explanation"]["searches"]
+            )
+        )
 
     def test_text_fallback_deduplicates_queries_and_keeps_review_evidence(self):
         discogs = self._discogs()
@@ -111,10 +117,67 @@ class SleeveScanTests(unittest.TestCase):
         self.assertEqual(len(result["matches"]), 1)
         self.assertEqual(
             [item["query"] for item in result["explanation"]["searches"]],
-            ["Test Album", "Test Artist Test Album"],
+            ["Test Artist", "Test Album", "Test Artist Test Album"],
         )
         self.assertEqual(result["explanation"]["recognizedText"], "Test Artist\nTest Album")
-        self.assertEqual(discogs.search_masters.call_count, 2)
+        self.assertEqual(discogs.search_masters.call_count, 3)
+
+    def test_ocr_search_results_outrank_conflicting_image_labels(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {
+                "bestGuessLabels": [{"label": "Wrong Image Guess"}],
+            },
+            "fullTextAnnotation": {"text": "Correct Artist\nCorrect Album"},
+        }
+        discogs.search_masters.side_effect = lambda query: {
+            "results": (
+                [{"id": 88, "title": "Correct Artist - Correct Album"}]
+                if query in ("Correct Artist", "Correct Album")
+                else [{"id": 99, "title": "Wrong Artist - Wrong Image Guess"}]
+            ),
+            "rate_limit": {},
+        }
+        discogs.get_master.side_effect = lambda master_id: {
+            "detail": {
+                "id": master_id,
+                "title": "Correct Album" if master_id == 88 else "Wrong Album",
+                "main_release": 42 if master_id == 88 else 43,
+            },
+            "rate_limit": {},
+        }
+        discogs.get_release.side_effect = lambda release_id: {
+            "detail": {
+                "id": release_id,
+                "master_id": 88 if release_id == 42 else 99,
+                "title": "Correct Album" if release_id == 42 else "Wrong Album",
+                "artists": [
+                    {
+                        "name": (
+                            "Correct Artist" if release_id == 42 else "Wrong Artist"
+                        )
+                    }
+                ],
+                "formats": [{"name": "Vinyl"}],
+                "tracklist": [],
+            },
+            "rate_limit": {},
+        }
+
+        result = photo_matches(vision, discogs, b"photo")
+
+        self.assertEqual(result["matches"][0]["master_id"], 88)
+        self.assertTrue(
+            result["matches"][0]["match_evidence"]["matched_by"][0].startswith("ocr:")
+        )
+        self.assertTrue(
+            next(
+                search
+                for search in result["explanation"]["searches"]
+                if search["query"] == "Correct Artist Correct Album"
+            )["authoritative"]
+        )
 
     def test_designated_main_release_is_used_even_when_not_vinyl(self):
         discogs = self._discogs()

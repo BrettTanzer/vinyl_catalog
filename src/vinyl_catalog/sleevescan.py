@@ -12,6 +12,15 @@ from .vision import GoogleVisionClient
 
 
 MAX_PHOTO_BYTES = 3_000_000
+_IGNORED_OCR_LINES = {
+    "stereo",
+    "mono",
+    "long playing",
+    "high fidelity",
+    "side a",
+    "side b",
+    "made in",
+}
 
 
 def _positive_id(value: object) -> Optional[int]:
@@ -24,6 +33,65 @@ def _format_duration(duration_ms: object) -> Optional[str]:
     total_seconds = duration_ms // 1000
     minutes, seconds = divmod(total_seconds, 60)
     return f"{minutes}:{seconds:02d}"
+
+
+def _normalized_words(value: object) -> set[str]:
+    if not isinstance(value, str):
+        return set()
+    return {
+        word
+        for word in re.findall(r"[a-z0-9]+", value.casefold())
+        if len(word) > 1
+    }
+
+
+def _ocr_queries(ocr: str) -> list[str]:
+    lines = []
+    for raw_line in ocr.splitlines():
+        line = " ".join(raw_line.split()).strip(" \t-•·:;,")
+        if not line or len(line) < 3 or len(line) > 120:
+            continue
+        lowered = line.casefold()
+        if lowered in _IGNORED_OCR_LINES or lowered.startswith("catalogue "):
+            continue
+        if re.fullmatch(r"[\W\d_]+", line):
+            continue
+        lines.append(line)
+
+    queries = []
+    useful = lines[:8]
+    for line in useful:
+        queries.append(line)
+    for first, second in zip(useful, useful[1:]):
+        queries.append(f"{first} {second}"[:160])
+    flattened = " ".join(useful)[:160].strip()
+    if flattened:
+        queries.append(flattened)
+    return list(dict.fromkeys(queries))[:4]
+
+
+def _entity_score(item: dict[str, Any]) -> float:
+    score = item.get("score")
+    if type(score) not in (int, float):
+        return 0.0
+    return float(score)
+
+
+def _text_match_score(candidate: dict[str, Any], query: str) -> float:
+    query_words = _normalized_words(query)
+    if not query_words:
+        return 0.0
+    candidate_words = _normalized_words(
+        " ".join(
+            value
+            for value in (candidate.get("artist_display"), candidate.get("title"))
+            if isinstance(value, str)
+        )
+    )
+    overlap = len(query_words & candidate_words)
+    if not overlap:
+        return 0.0
+    return overlap / len(query_words)
 
 
 def _tracks(detail: dict[str, Any]) -> list[dict[str, Any]]:
@@ -162,6 +230,31 @@ def search_masters(
     return candidates
 
 
+def _search_master_summaries(
+    discogs: DiscogsClient, query: str
+) -> list[dict[str, Any]]:
+    response = discogs.search_masters(query)
+    summaries = []
+    for item in response["results"][:6]:
+        if not isinstance(item, dict):
+            continue
+        master_id = _positive_id(item.get("id"))
+        if master_id is None:
+            continue
+        title = item.get("title")
+        artist = item.get("artist")
+        if not isinstance(artist, str) and isinstance(title, str) and " - " in title:
+            artist = title.split(" - ", 1)[0]
+        summaries.append(
+            {
+                "master_id": master_id,
+                "title": title,
+                "artist_display": artist,
+            }
+        )
+    return summaries
+
+
 def photo_matches(
     vision: GoogleVisionClient,
     discogs: DiscogsClient,
@@ -177,13 +270,38 @@ def photo_matches(
         for item in web.get("bestGuessLabels", [])
         if isinstance(item, dict)
     ]
+    entities = [
+        str(item.get("description", "")).strip()[:160]
+        for item in web.get("webEntities", [])
+        if isinstance(item, dict) and _entity_score(item) >= 0.25
+    ]
     full_text = result.get("fullTextAnnotation", {})
     raw_ocr = full_text.get("text", "") if isinstance(full_text, dict) else ""
     ocr = raw_ocr.strip() if isinstance(raw_ocr, str) else ""
     text = " ".join(line.strip() for line in ocr.splitlines() if line.strip())[:160]
-    queries = list(dict.fromkeys(query for query in [*labels, text] if query))[:3]
+    ocr_queries = _ocr_queries(ocr)
+    label_queries = list(
+        dict.fromkeys(query for query in [*labels, *entities] if query)
+    )[:4]
+    queries = [
+        {"query": query, "source": "ocr", "authoritative": True}
+        for query in ocr_queries
+    ] + [
+        {"query": query, "source": "web", "authoritative": not bool(ocr_queries)}
+        for query in label_queries
+    ]
+    unique_queries = []
+    seen_queries = set()
+    for query in queries:
+        key = query["query"].casefold()
+        if key in seen_queries:
+            continue
+        seen_queries.add(key)
+        unique_queries.append(query)
+    queries = unique_queries
 
     masters: dict[int, dict[str, Any]] = {}
+    evidence: dict[int, dict[str, Any]] = {}
     checked_pages = {}
     for page in web.get("pagesWithMatchingImages", []):
         if not isinstance(page, dict) or not (
@@ -221,24 +339,73 @@ def photo_matches(
             candidate = _candidate_from_master(discogs, master)
             if candidate is not None:
                 masters[master_id] = candidate
+                evidence[master_id] = {
+                    "rank": 20.0,
+                    "matched_by": ["discogs_image_page"],
+                }
         except NotFoundError:
             continue
         if len(checked_pages) == 3:
             break
 
     searches = []
-    if not masters:
-        for query in queries:
-            found = search_masters(discogs, query)
-            searches.append({"query": query, "count": len(found)})
-            for candidate in found:
-                masters.setdefault(candidate["master_id"], candidate)
+    for query_data in queries:
+        query = query_data["query"]
+        found = _search_master_summaries(discogs, query)
+        searches.append(
+            {
+                "query": query,
+                "count": len(found),
+                "source": query_data["source"],
+                "authoritative": query_data["authoritative"],
+            }
+        )
+        for position, candidate in enumerate(found):
+            master_id = candidate["master_id"]
+            similarity = _text_match_score(candidate, query)
+            if query_data["source"] == "ocr":
+                score = (100.0 * similarity) if similarity else 0.0
+            else:
+                score = 20.0 + (30.0 * similarity)
+            score -= position * 0.25
+            current = evidence.setdefault(
+                master_id,
+                {"rank": 0.0, "matched_by": []},
+            )
+            current["rank"] += score
+            current["matched_by"].append(
+                f'{query_data["source"]}:{query}'
+            )
+            if master_id not in masters:
+                masters[master_id] = {"master_id": master_id, **candidate}
+
+    ranked_ids = sorted(
+        masters,
+        key=lambda master_id: (
+            evidence[master_id]["rank"],
+            -masters[master_id].get("master_id", 0),
+        ),
+        reverse=True,
+    )
+    ranked_matches = []
+    for master_id in ranked_ids[:6]:
+        candidate = masters[master_id]
+        if "discogs_release_id" not in candidate:
+            master = discogs.get_master(master_id)["detail"]
+            candidate = _candidate_from_master(discogs, master)
+            if candidate is None:
+                continue
+        candidate["match_evidence"] = {
+            "matched_by": list(dict.fromkeys(evidence[master_id]["matched_by"])),
+        }
+        ranked_matches.append(candidate)
 
     return {
-        "matches": list(masters.values())[:6],
-        "hint": queries[0] if queries else "",
+        "matches": ranked_matches,
+        "hint": queries[0]["query"] if queries else "",
         "explanation": {
             "labels": [label for label in labels if label][:5],
+            "webEntities": entities[:5],
             "recognizedText": ocr[:500],
             "textTruncated": len(ocr) > 500,
             "pages": list(checked_pages.values()),
