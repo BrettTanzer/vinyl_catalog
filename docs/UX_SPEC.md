@@ -267,14 +267,43 @@ more detail than HA's filtered `get_queue` action, but its serialized
 `seconds_streamed`, and `seek_position`. ICY `stream_metadata` has elapsed-time
 field names but no numeric timing values in the current idle snapshot.
 
-The idle queue retains 8682.2475 seconds, while the player reports zero: neither
-is a live common source/output origin. Version-pinned MA AirPlay code
+An idle snapshot retained 8682.2475 seconds in the queue while the player
+reported zero: neither is a live common source/output origin. Version-pinned MA AirPlay code
 (`providers/airplay/stream.py`, `_update_elapsed`) reports receiver elapsed
 against the current START anchor and rejects stale streams in the player,
 but that code evidence is not a verified mapping to this independent Listener
-capture. The next bounded diagnostic should check a fresh play/pause/resume
-timeline before output actions are wired. Do not retry expired ingress
-credentials, infer buffering from an idle queue, or introduce a fixed delay.
+capture. A subsequently approved 21.910-second fresh start/pause/resume/stop
+check succeeded using the authenticated client inside the MA iframe and HA's
+`hass.callService` helper: the queue reset near zero, both pause snapshots held
+5.609 seconds, resume advanced from that position, and HomeView returned to
+idle at unchanged 0.54 volume with the manual-pause switch off. This verifies
+pause/resume clock behavior, not a source-frame origin. Native player clock
+updates can be sparse; queue progression includes interpolation.
+
+A separate bounded source/audibility check captured 173.0636 seconds of
+44.1 kHz stereo PCM privately with frame-indexed 100 ms level observations.
+Capture was verified before the needle-drop cue. HomeView stopped on its
+90-second watchdog and was independently verified idle; the decoder exited
+and finalized its WAV. Brett confirmed audible music, but the chat/tool receipt
+occurred after that stop, so it is not an acoustic-onset timestamp. Browser/PC
+time was compared with HA's one-second-resolution HTTP Date header, not
+precision-synchronized.
+
+Brett separately measured approximately **7.5 seconds from physical needle
+drop to audible music with the HomeView stream already running**. This is
+user-reported steady-stream end-to-end delay, not startup duration, a verified
+MA-only buffer depth, or permission to hard-code an output delay. Keep it as a
+diagnostic cross-check. The version-pinned stream controller's public
+`streams/info` returns the streamserver address, while decoded rolling-buffer
+positions remain internal; the checked native queue snapshot does not expose
+their link to this Listener's frames.
+
+The remaining gate is a common source-frame/output-position anchor, including
+invalidation across source reconnects and output restarts. Do not retry expired
+ingress credentials, infer buffering from an idle queue, or introduce a fixed
+delay. A direct, locally timestamped user marker would improve a future
+audibility check; the temporary-button test was proposed but not approved or
+implemented.
 
 ## Playback states
 
