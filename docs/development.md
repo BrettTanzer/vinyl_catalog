@@ -26,9 +26,9 @@ Linux ARM64 container has also built and started.
 The commit `20f658e` version was installed on Green after an encrypted backup,
 an HA configuration check, and Brett's approval of a Core restart. Its
 automations and helpers registered, and one live automatic-pause test succeeded
-after audible runout. Brett confirmed audible next-side automatic resume after
-the assistant restored waiting with his approval following a misunderstanding;
-an uninterrupted cycle remains untested. It preserves the existing announcement
+after audible runout. A subsequent uninterrupted live cycle also paused and
+audibly resumed on the next side, though Now Playing showed a previous Apple
+Music selection while waiting. The cause remains unknown. It preserves the existing announcement
 and audio path. Its enable and waiting helpers both start off after a Home
 Assistant restart. Further deployment changes require separate approval.
 
