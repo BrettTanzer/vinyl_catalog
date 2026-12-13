@@ -120,6 +120,10 @@ Configure optional development access with environment variables:
   photo lookup. The browser never receives this value.
 - `GOOGLE_VISION_TIMEOUT_SECONDS` - optional bounded Vision timeout; defaults
   to 12 seconds.
+- `GEMINI_API_KEY` - optional server-side Gemini fallback key. It is used only
+  when Vision/Discogs evidence is absent or weak.
+- `GEMINI_TIMEOUT_SECONDS` - optional bounded Gemini timeout; defaults to 20
+  seconds.
 
 Example placeholder configuration in PowerShell:
 
@@ -128,6 +132,7 @@ $env:DISCOGS_TOKEN = "your-local-token"
 $env:DISCOGS_USER_AGENT = "VinylCatalog/1.0 (local personal catalog)"
 $env:DISCOGS_TIMEOUT_SECONDS = "10"
 $env:GOOGLE_VISION_API_KEY = "your-local-vision-key"
+$env:GEMINI_API_KEY = "your-optional-gemini-key"
 ```
 
 Tests inject mocked HTTP responses and do not require a token or internet
@@ -158,6 +163,12 @@ master. Discogs receives search text and release/master IDs, never the photo.
 The app does not persist the photo, OCR text, or match explanation. A returned
 Discogs designated main release is displayed as reference metadata and is not
 linked as the physical Copy's pressing.
+
+When a `GEMINI_API_KEY` is configured and the Vision/Discogs evidence is weak,
+the same transient JPEG is sent to Gemini with Google Search grounding.
+Gemini returns structured artist, album, OCR, and Discogs-query clues only;
+Catalog persists neither the photo nor Gemini's response and still resolves
+the album through Discogs. “Why these matches?” labels Gemini-derived queries.
 
 Rapid-fire onboarding creates the Copy with unknown/empty optional fields and
 `pressing_status = unresolved`. The Review action also sets the persistent
@@ -205,6 +216,7 @@ $env:PYTHONPATH = "src"
 $env:VINYL_CATALOG_DB = "vinyl_catalog.db"
 $env:DISCOGS_TOKEN = "your-local-token"
 $env:GOOGLE_VISION_API_KEY = "your-local-vision-key"
+$env:GEMINI_API_KEY = "your-optional-gemini-key"
 python -m uvicorn vinyl_catalog.api:app --host 127.0.0.1 --port 8000
 ```
 

@@ -617,7 +617,9 @@ function renderMatchExplanation(explanation, hasMatches) {
   if ((explanation.searches || []).length) {
     const searches = document.createElement("ul");
     explanation.searches.forEach((item) => {
-      const source = item.authoritative ? "OCR" : item.source === "ocr" ? "OCR" : "image clue";
+      const source = item.source === "gemini"
+        ? "Gemini fallback"
+        : item.authoritative || item.source === "ocr" ? "OCR" : "image clue";
       safeText(
         searches,
         "li",
@@ -633,6 +635,12 @@ function renderMatchExplanation(explanation, hasMatches) {
         ? "A Discogs image page led to an album."
         : "No text search was run because Google returned no usable text or guesses.",
     );
+  }
+  if (explanation.geminiUsed) {
+    safeText(body, "p", "Gemini fallback searched the weak or conflicting image clues.");
+  }
+  if (explanation.geminiWarning) {
+    safeText(body, "p", `Gemini fallback unavailable: ${explanation.geminiWarning}`, "field-error");
   }
 }
 

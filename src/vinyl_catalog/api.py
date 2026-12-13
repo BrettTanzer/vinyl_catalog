@@ -40,6 +40,9 @@ from .musicbrainz import (
     MusicBrainzUnavailableError,
     find_matching_release,
 )
+from .gemini import (
+    GeminiSleeveClient,
+)
 from .cataloging import (
     build_import_preview,
     compare_releases,
@@ -817,6 +820,7 @@ def create_app(
     discogs_client: Optional[DiscogsClient] = None,
     musicbrainz_client: Optional[MusicBrainzClient] = None,
     vision_client: Optional[GoogleVisionClient] = None,
+    gemini_client: Optional[GeminiSleeveClient] = None,
 ) -> FastAPI:
     """Create the API app; tests may supply an isolated database path."""
     if database_path is None:
@@ -842,6 +846,7 @@ def create_app(
     app.state.discogs_client = discogs_client
     app.state.musicbrainz_client = musicbrainz_client
     app.state.vision_client = vision_client
+    app.state.gemini_client = gemini_client
     if os.environ.get("VINYL_CATALOG_INGRESS_ONLY") == "1":
         listener_api_key = os.environ.get("VINYL_LISTENER_API_KEY", "")
         if listener_api_key and not re.fullmatch(r"[A-Za-z0-9_-]{32,}", listener_api_key):
@@ -942,6 +947,11 @@ def create_app(
         if app.state.vision_client is None:
             app.state.vision_client = GoogleVisionClient()
         return app.state.vision_client
+
+    def gemini_provider() -> GeminiSleeveClient:
+        if app.state.gemini_client is None:
+            app.state.gemini_client = GeminiSleeveClient()
+        return app.state.gemini_client
 
     def vision_error_response(error: VisionError) -> JSONResponse:
         if isinstance(error, VisionMissingConfigurationError):
@@ -1888,9 +1898,11 @@ def create_app(
     def sleevescan_status():
         discogs = discogs_provider()
         vision = vision_provider()
+        gemini = gemini_provider()
         return {
             "photo": vision.configured,
             "discogs": bool(discogs.token and discogs.token.strip()),
+            "gemini": gemini.configured,
         }
 
     @router.post("/cataloging/sleevescan/search")
@@ -1929,7 +1941,12 @@ def create_app(
                 "Choose a photo that Safari can open as a JPEG.",
             )
         try:
-            return photo_matches(vision_provider(), discogs_provider(), image)
+            return photo_matches(
+                vision_provider(),
+                discogs_provider(),
+                image,
+                gemini_provider(),
+            )
         except DiscogsError as error:
             return provider_error_response(error)
         except VisionError as error:

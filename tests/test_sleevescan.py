@@ -1,11 +1,13 @@
 import unittest
 import tempfile
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 
 from vinyl_catalog.api import create_app
+from vinyl_catalog.gemini import GeminiSleeveClient
 from vinyl_catalog.sleevescan import photo_matches, search_masters
 
 
@@ -204,7 +206,10 @@ class SleeveScanTests(unittest.TestCase):
         )
         with client:
             status = client.get("/api/cataloging/sleevescan/status")
-            self.assertEqual(status.json(), {"photo": False, "discogs": True})
+            self.assertEqual(
+                status.json(),
+                {"photo": False, "discogs": True, "gemini": False},
+            )
             wrong_type = client.post(
                 "/api/cataloging/sleevescan/photo",
                 content=b"\xff\xd8\xffphoto",
@@ -218,6 +223,79 @@ class SleeveScanTests(unittest.TestCase):
             )
             self.assertEqual(too_large.status_code, 413)
         vision.analyze.assert_not_called()
+
+    def test_gemini_fallback_requests_structured_grounded_album_clues(self):
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {
+                        "output_text": json.dumps(
+                            {
+                                "artist": "Test Artist",
+                                "album": "Test Album",
+                                "observed_text": "TEST ARTIST / TEST ALBUM",
+                                "alternate_titles": [],
+                                "search_queries": ["Test Artist Test Album"],
+                            }
+                        )
+                    }
+                ).encode()
+
+        def opener(request, timeout):
+            captured["payload"] = json.loads(request.data)
+            captured["timeout"] = timeout
+            self.assertEqual(request.headers["X-goog-api-key"], "fixture")
+            return Response()
+
+        client = GeminiSleeveClient(api_key="fixture", opener=opener)
+        result = client.identify(
+            b"\xff\xd8\xffphoto",
+            ocr="Test Artist\nTest Album",
+            labels=["Wrong Guess"],
+        )
+
+        self.assertEqual(result["album"], "Test Album")
+        self.assertFalse(captured["payload"]["store"])
+        self.assertEqual(captured["payload"]["tools"], [{"type": "google_search"}])
+        self.assertEqual(captured["payload"]["input"][1]["type"], "image")
+        self.assertEqual(
+            captured["payload"]["response_format"]["mime_type"],
+            "application/json",
+        )
+
+    def test_weak_vision_match_uses_configured_gemini_search_clues(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {
+            "webDetection": {"bestGuessLabels": [{"label": "Wrong Guess"}]},
+            "fullTextAnnotation": {"text": ""},
+        }
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "Test Artist Test Album",
+            "alternate_titles": [],
+            "search_queries": ["Test Artist Test Album"],
+        }
+
+        result = photo_matches(vision, discogs, b"photo", gemini)
+
+        self.assertTrue(result["explanation"]["geminiUsed"])
+        self.assertEqual(result["matches"][0]["master_id"], 88)
+        self.assertIn(
+            "gemini:Test Artist Test Album",
+            result["matches"][0]["match_evidence"]["matched_by"],
+        )
+        gemini.identify.assert_called_once()
 
 
 if __name__ == "__main__":

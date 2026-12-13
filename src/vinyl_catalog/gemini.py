@@ -1,0 +1,212 @@
+"""Optional Gemini multimodal fallback for sleeve identification."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import socket
+from typing import Any, Callable, Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+GEMINI_KEY_ENV = "GEMINI_API_KEY"
+GEMINI_TIMEOUT_ENV = "GEMINI_TIMEOUT_SECONDS"
+DEFAULT_MODEL = "gemini-4-hydrogen"
+DEFAULT_TIMEOUT_SECONDS = 20.0
+INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+
+class GeminiError(Exception):
+    code = "gemini_error"
+
+
+class GeminiMissingConfigurationError(GeminiError):
+    code = "gemini_missing_configuration"
+
+
+class GeminiAuthenticationError(GeminiError):
+    code = "gemini_authentication_error"
+
+
+class GeminiRateLimitError(GeminiError):
+    code = "gemini_rate_limited"
+
+
+class GeminiUnavailableError(GeminiError):
+    code = "gemini_unavailable"
+
+
+class GeminiMalformedResponseError(GeminiError):
+    code = "gemini_malformed_response"
+
+
+def gemini_configuration(
+    api_key: Optional[str] = None,
+    timeout: Optional[float] = None,
+) -> tuple[Optional[str], float]:
+    resolved_key = api_key if api_key is not None else os.environ.get(GEMINI_KEY_ENV)
+    if timeout is not None:
+        resolved_timeout = float(timeout)
+    else:
+        try:
+            resolved_timeout = float(
+                os.environ.get(GEMINI_TIMEOUT_ENV, str(DEFAULT_TIMEOUT_SECONDS))
+            )
+        except (TypeError, ValueError):
+            resolved_timeout = DEFAULT_TIMEOUT_SECONDS
+    return resolved_key, (
+        resolved_timeout if resolved_timeout > 0 else DEFAULT_TIMEOUT_SECONDS
+    )
+
+
+class GeminiSleeveClient:
+    """Ask Gemini to identify a record sleeve and propose Discogs search terms."""
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        timeout: Optional[float] = None,
+        *,
+        model: str = DEFAULT_MODEL,
+        endpoint: str = INTERACTIONS_URL,
+        opener: Optional[Callable[..., Any]] = None,
+    ) -> None:
+        self.api_key, self.timeout = gemini_configuration(api_key, timeout)
+        self.model = model
+        self.endpoint = endpoint
+        self.opener = opener or urlopen
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.api_key.strip())
+
+    def identify(self, image: bytes, *, ocr: str = "", labels: list[str] = None) -> dict[str, Any]:
+        if not self.configured:
+            raise GeminiMissingConfigurationError(
+                "Gemini fallback is not configured on this server"
+            )
+        labels = labels or []
+        prompt = (
+            "Identify the music album shown in this record-sleeve photo. "
+            "Read visible artist, title, label, catalog number, track names, and "
+            "spine text. Use Google Search only when useful to resolve the album. "
+            "Return uncertain fields as empty strings or arrays. Do not identify "
+            "a pressing or Discogs release as exact. "
+            f"Vision OCR hint: {ocr[:500]!r}. "
+            f"Vision image clues: {labels[:5]!r}."
+        )
+        schema = {
+            "type": "object",
+            "properties": {
+                "artist": {"type": "string"},
+                "album": {"type": "string"},
+                "observed_text": {"type": "string"},
+                "alternate_titles": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                },
+                "search_queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 4,
+                },
+            },
+            "required": [
+                "artist",
+                "album",
+                "observed_text",
+                "alternate_titles",
+                "search_queries",
+            ],
+        }
+        payload = {
+            "model": self.model,
+            "store": False,
+            "input": [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image",
+                    "data": base64.b64encode(image).decode("ascii"),
+                    "mime_type": "image/jpeg",
+                },
+            ],
+            "tools": [{"type": "google_search"}],
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema,
+            },
+        }
+        request = Request(
+            self.endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-goog-api-key": self.api_key or "",
+                "Content-Type": "application/json",
+                "Api-Revision": "2026-05-20",
+            },
+        )
+        try:
+            with self.opener(request, timeout=self.timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            if error.code in (401, 403):
+                raise GeminiAuthenticationError(
+                    "Gemini rejected the configured API key"
+                ) from error
+            if error.code == 429:
+                raise GeminiRateLimitError(
+                    "Gemini is rate-limiting requests"
+                ) from error
+            raise GeminiUnavailableError(
+                f"Gemini returned HTTP {error.code}"
+            ) from error
+        except (socket.timeout, TimeoutError) as error:
+            raise GeminiUnavailableError("The Gemini request timed out") from error
+        except (URLError, OSError) as error:
+            raise GeminiUnavailableError("Could not reach Gemini") from error
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise GeminiMalformedResponseError(
+                "Gemini returned invalid JSON"
+            ) from error
+
+        if not isinstance(result, dict):
+            raise GeminiMalformedResponseError(
+                "Gemini returned an unexpected response"
+            )
+        output = result.get("output_text")
+        if isinstance(output, str):
+            try:
+                parsed = json.loads(output)
+            except json.JSONDecodeError as error:
+                raise GeminiMalformedResponseError(
+                    "Gemini did not return the requested structured output"
+                ) from error
+        else:
+            parsed = _interaction_model_text(result)
+        if not isinstance(parsed, dict):
+            raise GeminiMalformedResponseError(
+                "Gemini returned no usable sleeve identification"
+            )
+        return parsed
+
+
+def _interaction_model_text(result: dict[str, Any]) -> dict[str, Any] | None:
+    for step in reversed(result.get("steps", [])):
+        if not isinstance(step, dict) or step.get("type") != "model_output":
+            continue
+        for content in step.get("content", []):
+            if not isinstance(content, dict) or content.get("type") != "text":
+                continue
+            text = content.get("text")
+            if not isinstance(text, str):
+                continue
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    return None
