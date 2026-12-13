@@ -588,7 +588,7 @@ function renderMatchExplanation(explanation, hasMatches) {
     "p",
     `Best guesses: ${(explanation.labels || []).join("; ") || "None returned."}`,
   );
-  safeText(body, "p", "Text read from the photo (including any visible spine wording):");
+  safeText(body, "p", "Text Gemini read from the photo (including visible spine wording):");
   safeText(
     body,
     "p",
@@ -619,7 +619,9 @@ function renderMatchExplanation(explanation, hasMatches) {
     explanation.searches.forEach((item) => {
       const source = item.source === "gemini"
         ? "Gemini"
-        : item.authoritative || item.source === "ocr" ? "OCR" : "image clue";
+        : item.source === "gemini_text"
+          ? "Gemini text"
+          : item.authoritative || item.source === "ocr" ? "OCR" : "image clue";
       safeText(
         searches,
         "li",

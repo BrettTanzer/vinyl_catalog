@@ -88,15 +88,13 @@ class GeminiSleeveClient:
             raise GeminiMissingConfigurationError(
                 "Gemini fallback is not configured on this server"
             )
-        labels = labels or []
         prompt = (
             "Identify the music album shown in this record-sleeve photo. "
-            "Read visible artist, title, label, catalog number, track names, and "
-            "spine text. Use Google Search only when useful to resolve the album. "
+            "Read all visible artist, title, label, catalog number, track-name, "
+            "back-cover, and spine text into observed_text, preserving line breaks. "
+            "Use Google Search only when useful to resolve the album. "
             "Return uncertain fields as empty strings or arrays. Do not identify "
             "a pressing or Discogs release as exact. "
-            f"Vision OCR hint: {ocr[:500]!r}. "
-            f"Vision image clues: {labels[:5]!r}."
         )
         schema = {
             "type": "object",

@@ -58,26 +58,19 @@ class SleeveScanTests(unittest.TestCase):
         }
         return client
 
-    def test_photo_release_link_resolves_to_album_and_reference_triage(self):
+    def test_gemini_album_clues_resolve_to_discogs_reference_triage(self):
         discogs = self._discogs()
         vision = Mock()
-        vision.analyze.return_value = {
-            "webDetection": {
-                "pagesWithMatchingImages": [
-                    {
-                        "url": "https://discogs.com.example.org/release/9",
-                        "fullMatchingImages": [{}],
-                    },
-                    {
-                        "url": "https://www.discogs.com/release/42-Test",
-                        "partialMatchingImages": [{}],
-                    },
-                ]
-            },
-            "fullTextAnnotation": {"text": "Test Artist\nTest Album"},
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "Test Artist\nTest Album",
+            "alternate_titles": [],
+            "search_queries": ["Test Artist Test Album"],
         }
 
-        result = photo_matches(vision, discogs, b"photo")
+        result = photo_matches(vision, discogs, b"photo", gemini)
 
         self.assertEqual([item["master_id"] for item in result["matches"]], [88])
         candidate = result["matches"][0]
@@ -97,10 +90,7 @@ class SleeveScanTests(unittest.TestCase):
         self.assertIn(
             "pressing not verified", candidate["distinguishing_summary"].lower()
         )
-        self.assertEqual(
-            result["explanation"]["pages"],
-            ["https://www.discogs.com/release/42"],
-        )
+        self.assertEqual(result["explanation"]["pages"], [])
         self.assertTrue(
             any(
                 search["authoritative"]
@@ -111,29 +101,35 @@ class SleeveScanTests(unittest.TestCase):
     def test_text_fallback_deduplicates_queries_and_keeps_review_evidence(self):
         discogs = self._discogs()
         vision = Mock()
-        vision.analyze.return_value = {
-            "webDetection": {"bestGuessLabels": [{"label": "Test Album"}]},
-            "fullTextAnnotation": {"text": "Test Artist\nTest Album"},
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "Test Artist\nTest Album",
+            "alternate_titles": [],
+            "search_queries": [],
         }
 
-        result = photo_matches(vision, discogs, b"photo")
+        result = photo_matches(vision, discogs, b"photo", gemini)
 
         self.assertEqual(len(result["matches"]), 1)
         self.assertEqual(
             [item["query"] for item in result["explanation"]["searches"]],
-            ["Test Artist", "Test Album", "Test Artist Test Album"],
+            ["Test Artist Test Album", "Test Artist", "Test Album"],
         )
         self.assertEqual(result["explanation"]["recognizedText"], "Test Artist\nTest Album")
         self.assertEqual(discogs.search_masters.call_count, 3)
 
-    def test_ocr_search_results_outrank_conflicting_image_labels(self):
+    def test_gemini_text_queries_resolve_discogs_candidates(self):
         discogs = self._discogs()
         vision = Mock()
-        vision.analyze.return_value = {
-            "webDetection": {
-                "bestGuessLabels": [{"label": "Wrong Image Guess"}],
-            },
-            "fullTextAnnotation": {"text": "Correct Artist\nCorrect Album"},
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "",
+            "album": "",
+            "observed_text": "Correct Artist\nCorrect Album",
+            "alternate_titles": [],
+            "search_queries": [],
         }
         discogs.search_masters.side_effect = lambda query: {
             "results": (
@@ -169,11 +165,13 @@ class SleeveScanTests(unittest.TestCase):
             "rate_limit": {},
         }
 
-        result = photo_matches(vision, discogs, b"photo")
+        result = photo_matches(vision, discogs, b"photo", gemini)
 
         self.assertEqual(result["matches"][0]["master_id"], 88)
         self.assertTrue(
-            result["matches"][0]["match_evidence"]["matched_by"][0].startswith("ocr:")
+            result["matches"][0]["match_evidence"]["matched_by"][0].startswith(
+                "gemini_text:"
+            )
         )
         self.assertTrue(
             next(

@@ -156,17 +156,17 @@ SleeveScan routes are under `/api/cataloging/sleevescan`:
 - `POST /search` - manual artist/album text fallback.
 - `POST /photo` - a resized JPEG (maximum 3,000,000 bytes).
 
-The photo route sends the transient JPEG to Gemini first when it is configured.
+The photo route sends the transient JPEG to Gemini.
 Gemini's grounded artist, album, and search clues become the first Discogs
 queries. Discogs must resolve those clues to an album master; Discogs receives
-search text and release/master IDs, never the photo. Cloud Vision then supplies
-independent OCR, web-detection labels, and Discogs image-page matches.
+search text and release/master IDs, never the photo. Gemini's observed sleeve
+text supplies fallback Discogs queries. Cloud Vision is not called by this route.
 The app does not persist the photo, OCR text, or match explanation. A returned
 Discogs designated main release is displayed as reference metadata and is not
 linked as the physical Copy's pressing.
 
 When a `GEMINI_API_KEY` is configured, the same transient JPEG is sent to
-Gemini with Google Search grounding before Vision is queried.
+Gemini with Google Search grounding.
 Gemini returns structured artist, album, observed text, and Discogs-query clues;
 Catalog persists neither the photo nor Gemini's response and still resolves
 the album through Discogs. “Why these matches?” labels Gemini-derived queries.

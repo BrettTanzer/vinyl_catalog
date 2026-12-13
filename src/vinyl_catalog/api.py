@@ -1897,10 +1897,9 @@ def create_app(
     @router.get("/cataloging/sleevescan/status")
     def sleevescan_status():
         discogs = discogs_provider()
-        vision = vision_provider()
         gemini = gemini_provider()
         return {
-            "photo": vision.configured,
+            "photo": gemini.configured,
             "discogs": bool(discogs.token and discogs.token.strip()),
             "gemini": gemini.configured,
         }

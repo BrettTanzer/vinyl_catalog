@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional
-from urllib.parse import urlsplit
 
 from .cataloging import get_release_detail
-from .discogs import DiscogsClient, NotFoundError
+from .discogs import DiscogsClient
 from .gemini import GeminiError, GeminiSleeveClient
 from .vision import GoogleVisionClient
 
@@ -69,13 +68,6 @@ def _ocr_queries(ocr: str) -> list[str]:
     if flattened:
         queries.append(flattened)
     return list(dict.fromkeys(queries))[:4]
-
-
-def _entity_score(item: dict[str, Any]) -> float:
-    score = item.get("score")
-    if type(score) not in (int, float):
-        return 0.0
-    return float(score)
 
 
 def _text_match_score(candidate: dict[str, Any], query: str) -> float:
@@ -274,7 +266,11 @@ def photo_matches(
             gemini_warning = str(error)
 
     gemini_queries = []
+    observed_text = ""
     if isinstance(gemini_fallback, dict):
+        raw_observed_text = gemini_fallback.get("observed_text")
+        if isinstance(raw_observed_text, str):
+            observed_text = raw_observed_text.strip()[:2000]
         artist = gemini_fallback.get("artist")
         album = gemini_fallback.get("album")
         if isinstance(artist, str) and isinstance(album, str):
@@ -298,37 +294,18 @@ def photo_matches(
         gemini_queries = list(dict.fromkeys(gemini_queries))[:4]
         gemini_used = bool(gemini_queries)
 
-    result = vision.analyze(image)
-    web = result.get("webDetection", {})
-    if not isinstance(web, dict):
-        web = {}
-    labels = [
-        str(item.get("label", "")).strip()[:160]
-        for item in web.get("bestGuessLabels", [])
-        if isinstance(item, dict)
+    ocr_queries = _ocr_queries(observed_text)
+    text_queries = [
+        query
+        for query in ocr_queries
+        if query.casefold() not in {value.casefold() for value in gemini_queries}
     ]
-    entities = [
-        str(item.get("description", "")).strip()[:160]
-        for item in web.get("webEntities", [])
-        if isinstance(item, dict) and _entity_score(item) >= 0.25
-    ]
-    full_text = result.get("fullTextAnnotation", {})
-    raw_ocr = full_text.get("text", "") if isinstance(full_text, dict) else ""
-    ocr = raw_ocr.strip() if isinstance(raw_ocr, str) else ""
-    text = " ".join(line.strip() for line in ocr.splitlines() if line.strip())[:160]
-    ocr_queries = _ocr_queries(ocr)
-    label_queries = list(
-        dict.fromkeys(query for query in [*labels, *entities] if query)
-    )[:4]
     queries = [
         {"query": query, "source": "gemini", "authoritative": True}
         for query in gemini_queries
     ] + [
-        {"query": query, "source": "ocr", "authoritative": True}
-        for query in ocr_queries
-    ] + [
-        {"query": query, "source": "web", "authoritative": not bool(ocr_queries)}
-        for query in label_queries
+        {"query": query, "source": "gemini_text", "authoritative": True}
+        for query in text_queries
     ]
     unique_queries = []
     seen_queries = set()
@@ -343,51 +320,6 @@ def photo_matches(
     masters: dict[int, dict[str, Any]] = {}
     evidence: dict[int, dict[str, Any]] = {}
     checked_pages = {}
-    for page in web.get("pagesWithMatchingImages", []):
-        if not isinstance(page, dict) or not (
-            page.get("fullMatchingImages") or page.get("partialMatchingImages")
-        ):
-            continue
-        try:
-            url = urlsplit(page.get("url", ""))
-        except ValueError:
-            continue
-        if url.scheme != "https" or url.netloc not in ("www.discogs.com", "discogs.com"):
-            continue
-        match = re.match(
-            r"^/(?:[a-z]{2}/)?(master|release)/([1-9][0-9]{0,11})(?:[-/]|$)",
-            url.path,
-        )
-        if not match:
-            continue
-        kind, item_id_text = match.groups()
-        item_id = int(item_id_text)
-        if (kind, item_id) in checked_pages:
-            continue
-        checked_pages[kind, item_id] = (
-            f"https://www.discogs.com/{kind}/{item_id}"
-        )
-        try:
-            if kind == "release":
-                release = discogs.get_release(item_id)["detail"]
-                master_id = _positive_id(release.get("master_id"))
-                if master_id is None:
-                    continue
-            else:
-                master_id = item_id
-            master = discogs.get_master(master_id)["detail"]
-            candidate = _candidate_from_master(discogs, master)
-            if candidate is not None:
-                masters[master_id] = candidate
-                evidence[master_id] = {
-                    "rank": 20.0,
-                    "matched_by": ["discogs_image_page"],
-                }
-        except NotFoundError:
-            continue
-        if len(checked_pages) == 3:
-            break
-
     searches = []
     for query_data in queries:
         query = query_data["query"]
@@ -409,8 +341,8 @@ def photo_matches(
                     if len(found) == 1
                     else 140.0 + (40.0 * similarity)
                 )
-            elif query_data["source"] == "ocr":
-                score = (100.0 * similarity) if similarity else 0.0
+            elif query_data["source"] == "gemini_text":
+                score = (120.0 * similarity) if similarity else 0.0
             else:
                 score = 20.0 + (30.0 * similarity)
             score -= position * 0.25
@@ -454,11 +386,11 @@ def photo_matches(
         "matches": ranked_matches,
         "hint": queries[0]["query"] if queries else "",
         "explanation": {
-            "labels": [label for label in labels if label][:5],
-            "webEntities": entities[:5],
-            "recognizedText": ocr[:500],
-            "textTruncated": len(ocr) > 500,
-            "pages": list(checked_pages.values()),
+            "labels": [],
+            "webEntities": [],
+            "recognizedText": observed_text[:500],
+            "textTruncated": len(observed_text) > 500,
+            "pages": [],
             "searches": searches,
             "geminiUsed": gemini_used,
             "geminiAttempted": gemini_attempted,

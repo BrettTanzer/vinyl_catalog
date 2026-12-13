@@ -60,7 +60,7 @@ Test cases:
 - Discogs page matches resolve through an album Master to its designated main release. The main release is displayed as reference metadata, not represented as the physical Copy's exact pressing.
 - Candidate triage keeps track titles/timings, matrix/runout, and Discogs spine-related notes visible. Manual barcode, artist/title, catalog-number, and direct release-ID lookup remain available.
 - Every photo lookup searches Discogs from OCR-derived artist/title text even when Google Vision also found an image-page match. OCR-backed results outrank conflicting visual guesses, and the explanation reports whether each query came from OCR or an image clue.
-- When configured, Gemini receives the sleeve photo before Vision. Its grounded artist/album clues become the first Discogs searches, so Discogs confirms that the proposed album exists; Vision remains an independent enrichment source. No photo or Gemini response is persisted.
+- Gemini receives the sleeve photo. Its grounded artist/album clues become the first Discogs searches, while its observed text supplies fallback Discogs queries if needed. Discogs confirms the proposed album exists; Cloud Vision is not called for photo onboarding. No photo or Gemini response is persisted.
 - Rapid photo mode selects the most likely album and offers only OK or Review later. Both actions create an unresolved Copy with default unknown/empty optional fields; Review later also sets `needs_review`, which is filterable in Collection and clearable from record detail.
 
 ## Commit plan
