@@ -1779,17 +1779,3 @@ document.querySelector("#record-catalog-another").addEventListener("click", rese
 
 loadLocations();
 showCollection();
-apiRequest("/api/cataloging/sleevescan/status")
-  .then(({ photo, discogs }) => {
-    if (photo && discogs) return;
-    const setup = document.querySelector("#sleeve-setup");
-    setup.textContent = !discogs
-      ? "Live lookup needs a Discogs token. Add the server credential before scanning."
-      : "Photo lookup needs a Google Cloud Vision API key. Manual Discogs search is available.";
-    setup.hidden = false;
-  })
-  .catch((error) => {
-    const setup = document.querySelector("#sleeve-setup");
-    setup.textContent = error.message;
-    setup.hidden = false;
-  });

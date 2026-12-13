@@ -159,6 +159,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('aria-controls="release-id-form"', html)
         self.assertIn("Add Collection", html)
         self.assertNotIn("Rapid-fire mode", html)
+        self.assertNotIn("Photo lookup needs a Google Cloud Vision API key", html)
+        self.assertNotIn("Live lookup needs a Discogs token", javascript)
         self.assertNotIn("reference, not your verified pressing", javascript)
         self.assertIn(".rapid-actions", css)
         self.assertIn("overflow-y: auto", css)
