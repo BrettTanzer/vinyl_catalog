@@ -32,6 +32,12 @@ Music selection while waiting. The cause remains unknown. It preserves the exist
 and audio path. Its enable and waiting helpers both start off after a Home
 Assistant restart. Further deployment changes require separate approval.
 
+Brett accepts the observed paused-to-idle transition and backing out of the
+turntable Now Playing display, provided automatic next-side resume continues
+to work. Do not add keepalive playback to prevent it. The observed interval
+was about 31 seconds, not a configured shutdown timer; its cause remains
+unverified. Waiting ownership survives the idle transition.
+
 After a new Listener candidate, it waits five seconds and, if its guards still
 hold, asks HomeView to pause. It records a waiting state only after HA reports
 the player paused or idle. Fresh next-side music can resume that owned pause;
