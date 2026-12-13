@@ -17,6 +17,7 @@ listener_source_state = None
 ARTWORK_FILES = {
     "/artwork/listening.png": Path("/media/listening-album-cover-front-of-rock.png"),
     "/artwork/paused.png": Path("/media/paused-album-cover-front-of-rock.png"),
+    "/artwork/runout.png": Path("/media/end-of-side-album-cover.png"),
 }
 
 with open(OPTIONS_FILE, "r", encoding="utf-8") as file:
@@ -96,7 +97,7 @@ def current_metadata():
         if pause not in ("on", "off"):
             state = "unavailable"
         metadata["source_state"] = state
-        if state in ("listening", "quiet", "runout", "paused"):
+        if state in ("listening", "paused"):
             cover = "paused" if state == "paused" else "listening"
             metadata.update({
                 "title": "Paused" if state == "paused" else "Listening",
@@ -197,7 +198,7 @@ def icy_block():
     metadata = current_metadata()
     track = recognized_track
     if track is None or metadata.get("source_state") in (
-        "listening", "quiet", "runout", "paused", "off", "unavailable",
+        "listening", "paused", "off", "unavailable",
     ):
         artist = safe_metadata(metadata["artist"])
         title = safe_metadata(metadata["title"])

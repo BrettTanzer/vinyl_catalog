@@ -121,18 +121,26 @@ unchanged. The current bridge uses the Listener title while a valid
 recognition is available, so changing the album helper alone will not change
 that ICY title. Automatic artwork-only refresh remains unresolved.
 
-### Source-state artwork (deployed 2026-12-12; receiver testing pending)
+### Source-state artwork (deployed baseline; gap correction prepared locally)
+
+The table is the revised contract agreed on 2026-12-12. Proxy 1.3.3 and
+Listener 1.7.1 prepare the gap correction locally; Green still runs the
+previous versions. Automatic Runout/waiting is not implemented.
 
 | Condition | Artwork |
 | --- | --- |
 | Manually paused (`input_boolean.turntable_pause` on) | Static PNG copy of Brett's Paused GIF |
-| Quiet / waiting for music / runout, with manual pause off | Static PNG copy of Brett's Listening GIF |
+| Startup or unknown needle position after the conservative reset | Static PNG copy of Brett's Listening GIF |
+| Ordinary song gap or source-side runout candidate | Retain track/album metadata; do not display Listening or Runout from that event alone |
+| Automatic Runout/waiting after five seconds of delivered speaker runout (not implemented) | Brett's `end-of-side-album-cover.png` |
 | Music playing, with manual pause off | Selected album cover |
 
 Manual pause takes priority over source activity; returning music must not
 clear the pause latch. A brief track separator should not flash the Listening
-cover. Runout uses the Listening cover and retains its separate state and
-turn-the-side announcement; a disconnected source is not ordinary waiting.
+cover. Listening is for startup or lost needle position, not song gaps.
+There is no physical lift sensor: Brett approved the existing conservative
+20-second audio/position reset as a needle-lift proxy; long silence can
+still reset position. A disconnected source is not ordinary waiting.
 
 The original GIFs are in `C:\Users\brettt\OneDrive\vinyl_listener`, outside
 the app repositories. Preserve them unchanged and store deployed personal
@@ -150,12 +158,14 @@ Implemented behavior:
 - The existing focused Listener publishes independent source activity
   (`listening`, `music`, `quiet`, `runout`, `off`, `unavailable`) in its
   retained MQTT payload and as a discovered source-state sensor.
-- The approved display quiet hold is five seconds; two seconds of returning
-  activity restore music. The 20-second position reset remains unchanged.
-- The proxy maps listening/quiet/runout to `Turntable - Listening`, manual
-  pause to `Turntable - Paused`, and music back to recognized/projected track
-  metadata and the selected cover. The status title change also gives MA an
-  ICY title transition to process, rather than an artwork-only change.
+- Five seconds of quiet changes the independent source state to `quiet`;
+  two seconds of returning activity restore music. The local correction
+  returns to `listening` only when the unchanged 20-second position reset
+  loses position, unless source state is already `runout`.
+- The local proxy correction maps only `listening` to `Turntable - Listening`,
+  retains metadata through `quiet` and source `runout`, and preserves manual
+  pause as `Turntable - Paused`. Deployed proxy 1.3.2 still has the old
+  listening/quiet/runout mapping until a separately approved deployment.
 - Source snapshots have a 10-second heartbeat and become stale after 30
   seconds. Missing source/control access is not called quiet or needle-up.
 - The existing runout announcement remains enabled, with no second
@@ -171,6 +181,15 @@ from persistent `/media`; they do not expose arbitrary media files or HA
 credentials. The app manifest and matching Dockerfile are now also in the
 repository, rather than only on Green. The artwork origin remains an
 installation-specific option, not a hard-coded runtime URL.
+
+The local 1.3.3 proxy adds the fixed `/artwork/runout.png` route, reading only
+`/media/end-of-side-album-cover.png`. The supplied PC original remains outside
+the repository at `C:\Users\brettt\OneDrive\vinyl_listener\end-of-side-album-cover.png`
+(SHA-256 `c72b566927f16d6285ebb43ee782a355138adb029cb2044094f1c02b3d7e796b`).
+The original is uploaded to HA My media and resolves to a readable 2,141,910-byte
+file; only the local original's SHA-256 is verified. The 1.3.3 proxy route is
+not yet deployed or selected automatically. The future waiting
+display must be driven by aligned output state, not the Listener candidate.
 
 The hostname URL initially returned connection resets from HA and the
 shared browser; forced IPv4 and the numeric LAN URL returned HTTP 200 from
@@ -217,17 +236,45 @@ Revised requested behavior (not implemented):
 - Align the end-of-side announcement and Listening cover to runout reaching
   the speaker's playback timeline, not merely the incoming-source event.
 - After five seconds of runout audio at the speaker, automatically pause
-  playback and display Paused. This adds an automatic Paused case to the
-  previously manual-only artwork rule.
+  playback and enter Runout/waiting with the End of Side artwork. This
+  supersedes the earlier automatic-Paused artwork choice; deliberate manual
+  pause still displays Paused.
+- Stop recognition sample jobs while waiting, but keep lightweight source
+  monitoring active so the next side can be detected.
 - Resume automatically on sustained next-side music only when the pause
   was automatic. A deliberate manual pause remains latched.
 - Account for buffering and pause/resume; do not start a five-second timer
   directly from the Listener event or hard-code an unmeasured delay.
+- First say "Turn the side" when runout reaches speaker output. Once still
+  waiting for 60 seconds after automatic pause, say "I am still waiting for
+  you to flip" once, with no name. Use MA's existing announcement chime before
+  both announcements. Cancel the reminder on next-side music, turntable-off,
+  or deliberate manual pause; the announcement must not resume the record.
 
 No receiver microphone or acoustic confirmation exists. Output-position
 reporting, a valid source-to-output mapping, and behavior across
 announcements/reconnects must be established before enabling automatic
 pause; HA's radio position alone has not established that mapping.
+
+#### Current clock observability
+
+Refreshing the normal MA ingress page restored authenticated read-only API
+access without reading or requesting credentials; the earlier 401 responses
+were from the cached ingress session. The existing frontend client can read
+`player_queues/get` and `players/get` for the HomeView. Native queue data offers
+more detail than HA's filtered `get_queue` action, but its serialized
+`streamdetails` still omits the internal buffer, source sample counters,
+`seconds_streamed`, and `seek_position`. ICY `stream_metadata` has elapsed-time
+field names but no numeric timing values in the current idle snapshot.
+
+The idle queue retains 8682.2475 seconds, while the player reports zero: neither
+is a live common source/output origin. Version-pinned MA AirPlay code
+(`providers/airplay/stream.py`, `_update_elapsed`) reports receiver elapsed
+against the current START anchor and rejects stale streams in the player,
+but that code evidence is not a verified mapping to this independent Listener
+capture. The next bounded diagnostic should check a fresh play/pause/resume
+timeline before output actions are wired. Do not retry expired ingress
+credentials, infer buffering from an idle queue, or introduce a fixed delay.
 
 ## Playback states
 

@@ -160,8 +160,8 @@ class TurntableMetadataTests(unittest.TestCase):
         proxy.recognized_track = ("Artist", "Old Song")
         for state, paused, title, cover in (
             ("listening", "off", "Listening", "listening"),
-            ("quiet", "off", "Listening", "listening"),
-            ("runout", "off", "Listening", "listening"),
+            ("quiet", "on", "Paused", "paused"),
+            ("runout", "on", "Paused", "paused"),
             ("music", "on", "Paused", "paused"),
             ("unavailable", "on", "Paused", "paused"),
         ):
@@ -177,6 +177,21 @@ class TurntableMetadataTests(unittest.TestCase):
                 self.assertIn(f"StreamTitle='Turntable - {title}';", text)
                 self.assertIn(f"http://ha.test:8002/artwork/{cover}.png", text)
                 self.assertNotIn("Old Song", text)
+
+    def test_quiet_gap_and_source_runout_keep_track_until_output_state_is_known(self):
+        proxy.recognized_track = ("Artist", "Song")
+        def get_state(entity, fallback=""):
+            return self.metadata["artwork"] if entity == proxy.ARTWORK_ENTITY else "off"
+        for state in ("quiet", "runout"):
+            with self.subTest(state=state), \
+                    patch.object(proxy, "listener_source_state", state), \
+                    patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"), \
+                    patch.object(proxy, "get_state", side_effect=get_state):
+                text = proxy.icy_block()[1:].rstrip(b"\0").decode()
+            self.assertIn("StreamTitle='Artist - Song';", text)
+            self.assertIn(self.metadata["artwork"], text)
+            self.assertNotIn("/artwork/listening.png", text)
+            self.assertNotIn("/artwork/runout.png", text)
 
     def test_music_restores_selected_cover_and_recognized_title(self):
         proxy.recognized_track = ("Artist", "Song")
@@ -214,6 +229,7 @@ class TurntableMetadataTests(unittest.TestCase):
         try:
             for path, exists, status in (
                 ("/artwork/listening.png", True, 200),
+                ("/artwork/runout.png", True, 200),
                 ("/artwork/paused.png", False, 404),
                 ("/artwork/../options.json", True, 404),
             ):
