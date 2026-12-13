@@ -23,6 +23,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertEqual(entry.status_code, 200)
         self.assertIn("text/html", entry.headers["content-type"])
         self.assertIn("Vinyl Catalog", entry.text)
+        self.assertIn("© 2026 MoxyAI LLC", entry.text)
 
         catalog = self.client.get("/catalog")
         self.assertEqual(catalog.status_code, 200)

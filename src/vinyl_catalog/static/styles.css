@@ -141,6 +141,17 @@ button:disabled {
 
 .workflow::-webkit-scrollbar { display: none; }
 
+.app-footer {
+  position: fixed;
+  right: 12px;
+  bottom: calc(5px + env(safe-area-inset-bottom));
+  z-index: 9;
+  color: var(--muted);
+  font-size: 0.68rem;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
 .progress {
   margin: 6px 0 10px;
 }
