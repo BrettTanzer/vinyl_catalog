@@ -47,17 +47,23 @@ through a persistent notification. A direct native Pause while already paused
 may produce no state change, so it can still be overridden by automatic resume;
 use the Turntable Pause switch to cancel waiting instead. Brett chose to keep
 automatic resume with that explicit control; native Pause while already paused
-remains undetectable by the current automation. Switch cancellation is covered
-by YAML guard tests but has not been live-tested in this waiting state.
+remains undetectable by the current automation. In a live waiting-state test,
+the switch cleared waiting and the next side did not resume playback.
+
+Listener commit `eb13852` is deployed and suppresses new recognition while the
+source reports runout, without stopping source monitoring. In the checked live
+runout logs no new recognition was observed; after the next side began,
+automatic playback and recognition resumed. Cancellation of an already-running
+capture is covered by automated tests but was not exercised in that live test.
 
 The five seconds start at the **source candidate**, not at the speaker. Playback
 can pause too early or too late, and one coincident announcement does not verify
 timing. Brett chose to defer speaker-output alignment as a future enhancement
 and live with the current timer for now. The existing announcement is unchanged. Brett skipped the 60-second
 waiting reminder and announcement chime, and confirmed the observed volume
-change during the earlier announcement was his own. Waiting artwork,
-recognition suppression, and reliable speaker-output alignment are not
-implemented by this package. The YAML tests validate its guard structure, not
+changes during both announcements were his own. Waiting artwork and reliable
+speaker-output alignment are not implemented; recognition suppression belongs
+to Listener, not this package. The YAML tests validate its guard structure, not
 Home Assistant execution, Music Assistant behavior, or audible timing.
 
 ## SQLite database layer
