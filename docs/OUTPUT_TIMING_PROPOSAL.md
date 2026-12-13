@@ -538,3 +538,103 @@ evidence are retained privately in the session workspace, not in Git.
 Validation at this checkpoint: full unittest suites passed **90 Catalog**
 and **80 Listener** tests. No application code changed. Documentation is
 committed locally only; pushing or deploying is not authorized.
+
+## Read-only follow-up: deployed artwork mapping and runout gates
+
+On 2026-12-13 Brett reported that the last test switched to Listening artwork
+while music was still audible. This is a failed transition, not evidence that
+the separately committed gap fixes have been tested on Green.
+
+### Deployed code verified
+
+Read-only inspection of `/local_apps/turntable_metadata/app.py` found:
+- Line 99 maps `listening`, **`quiet`**, **`runout`**, and `paused` to static
+  status artwork. Line 100 chooses Listening for all but paused.
+- Line 200 also makes those source states override recognized ICY metadata.
+
+This is the old mapping that the local proxy correction in Catalog
+`0d7d5b3` removes. The deployed behavior can therefore replace valid album
+artwork merely because the independent source detector says quiet or runout,
+without establishing what is audible at the speaker. It directly supports
+the reported symptom; the exact on-screen change time was not recorded.
+The prepared 1.3.3 correction retains metadata through quiet/source-runout.
+It does not implement speaker-timed automatic Runout artwork or pause.
+
+Deployed Listener source files were also inspected by SHA-256. All three
+match the `efdd729` baseline with Windows CRLF line endings:
+
+| File under `/local_apps/vinyl_listener_metadata/` | SHA-256 |
+| --- | --- |
+| `focused_playback.py` | `dfb87b66fe82b5deacf858874c569821b39abd4f06c61164bba40b9008a69cdd` |
+| `runout.py` | `807f2df0127606a7d44de579c37abc8eff3ff8a344bfe88ac4a05f21574b2a82` |
+| `projected_playback.py` | `57f23b740fd44d25a2a09babdd61140705f997bcf3c48693a79e5421cec676ca` |
+
+This verifies the inspected app-folder sources, not a new inspection of
+loaded container modules. Listener `9d36ae5` remains a local, undeployed
+20-second Listening-reset correction.
+
+### What the runout logs narrow down
+
+The authorized Core log endpoint and HA history returned:
+
+```text
+2026-12-12T21:56:54-05:00 Recognized (unconfirmed): Bette Midler - Am I Blue
+2026-12-12T21:57:53-05:00 Focused Listener: source state quiet.
+2026-12-12T21:57:54-05:00 Projection stopped: projected side ended; runout is not confirmed.
+2026-12-12T21:58:33-05:00 Possible runout: repeating clicks near the expected side end; not confirmed.
+2026-12-12T21:58:33-05:00 Focused Listener: source state runout.
+```
+
+HA history confirms fresh recognition at 21:56:54 after the new music event,
+rather than reuse of the initial retained candidate. The projected side
+ended about 39 seconds before candidate publication. In the inspected
+`Projection.advance`/`near_side_end` implementation, that stop reason retains
+side-end eligibility; it does not disable runout checks.
+
+Remaining candidate gates in `FocusedPlayback.observe`, lines 116-141:
+- A valid selected-side projection must remain available.
+- `quiet_for` must reach two seconds, based on RMS below 30% of the learned
+  baseline. This is not equivalent to the independent display-quiet state:
+  that state uses `max(threshold * 0.25, baseline * 0.3)`.
+- Checks run at most once per second and need two consecutive positives.
+- `RunoutClicks.candidate`, `runout.py` lines 35-73, requires a filled
+  ten-second peak window, four or more qualifying impulses, and a periodic
+  chain at 1.70-1.90 seconds, with extra-event and faster-pattern rejection.
+  This code is not a generic detector for every record speed.
+
+No per-check RMS/baseline, impulse decisions or first evidence frame were
+recorded. The logs narrow the late publication to the existing candidate
+path, not an MA transport command or merely delayed HA rendering. They do
+not establish which remaining gate delayed it. Do not tune thresholds or
+claim a fixed 13-second correction from this evidence.
+
+### Native pause and current boundary
+
+Read-only `/config/automations.yaml` inspection found:
+- Lines 34-65, `Turntable Pause Control`, trigger only on
+  `input_boolean.turntable_pause`, then call HomeView media pause/play.
+- Lines 66-94, `turntable_runout_announcement`, require turntable on, the
+  helper off and HomeView reporting playing. There is no native-pause
+  feedback trigger in the inspected pause-control automation.
+
+That explains why the user's native Pause did not set this helper. The
+existing announcement's playing-state guard is important; do not remove it.
+Any future automatic-resume implementation must account for native intent.
+
+Morning HA reads reported idle HomeView at 0.25, helper off and source
+listening; no playback action followed. Retained logs show a source-unavailable
+and listening transition at 00:41:03, but its cause was not investigated.
+Terminal API log access returned 403, app-info paths returned 404, and a
+subsequent CLI health check timed out. These are diagnostic access failures,
+not proof the audio apps failed. No permission changes or service restarts
+were attempted. Core log/history reads succeeded.
+
+**Smallest separately actionable correction:** deploy the already-tested
+proxy gap/artwork fix after checking app identity and recovery backup, with
+separate deployment approval. Keep the existing audio path and automatic
+Runout actions unchanged. This can address premature Listening mapping
+without first building another clock diagnostic; it cannot solve the
+remaining speaker-output/detector timing contract.
+
+Full suites rerun for this follow-up: **90 Catalog and 80 Listener tests
+passed**. No application code or live configuration changed.
