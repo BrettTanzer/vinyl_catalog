@@ -1,9 +1,9 @@
 # Source-to-output timing: diagnostic proposal
 
-Status: offline diagnostic prototype validated, 2026-12-12. No live
-instrumentation implemented, no Music Assistant (MA) patch installed, and
-no new playback test performed. Live preparation subsequently reached an
-access-permission blocker; see below.
+Status: approved bounded live diagnostic completed and rolled back,
+2026-12-12. Both captures were valid, but content-match acceptance did not
+pass. Speaker-output alignment remains unverified. Original Music Assistant
+(MA) and Listener builds are restored; the temporary MA app is removed.
 
 ## Finding
 
@@ -133,10 +133,10 @@ are conservative prototype gates, not calibrated confidence probabilities.
 
 ## Scope, approval and rollback
 
-The offline prototype stage is complete. Next is exact live-instrumentation
-patch review and installation planning, not automatic deployment. No test
-branches, new service, permanent provider fork or dependency installation
-is proposed at this stage.
+The initial offline prototype stage was followed by the separately approved
+temporary-build experiment documented below. That approval covered one
+bounded diagnostic and rollback, not a production timing learner or further
+deployments. No new branch or permanent provider fork was created.
 
 Any later MA deployment requires separate approval, a recoverable original
 image/configuration, verified installed-source compatibility, a planned
@@ -167,11 +167,142 @@ limits this endpoint to Home Assistant Core, excluding app tokens. This is
 an access boundary, not evidence that the endpoint itself is absent. No
 alternate identity, privilege change or key-installation attempt followed.
 
-No keys were generated or installed. No MA/Listener/proxy restart, playback
-control, configuration change or instrumentation deployment occurred.
+No keys were generated or installed. During this earlier preflight, no
+MA/Listener/proxy restart, playback control, configuration change or
+instrumentation deployment occurred.
 HomeView remained reported playing at volume 0.54, manual pause off. Its title
 changed from Am I Blue to Listening during the read-only checks; this does not
 establish acoustic content or a diagnostic-triggered state change.
-The named temporary API-response file was removed. Next requires an explicitly
-approved administrator/host access procedure outside the rejected app-token
-route, before inspecting or patching the installed MA source.
+The named temporary API-response file was removed. The rejected host-access
+route was not retried. Brett subsequently approved a temporary app build,
+which used supported app APIs without host SSH or a protection change.
+
+## Approved live diagnostic: completed, acceptance not met
+
+### Approval, recovery and build evidence
+
+Brett approved one temporary MA diagnostic app based on 2.10.16, a private
+backup/data copy, a necessary playback interruption, exclusive ownership
+(never both MA instances running), identity checks before playback, and
+restoration of the original builds afterward.
+
+- Local partial backup `2983c739` contains original MA and the active local
+  Listener. Its completed job reported no errors; the retained backup is
+  422,174,720 bytes. No Home Assistant Core restore was requested.
+- The diagnostic used immutable official ARM64 image
+  `sha256:e4ff8447c8260d64b0fa14a7d6b37977c7411c75cc5bf52b84c17ce98c3dc702`.
+  Build-time SHA guards verified the two version-pinned MA source files
+  before patching. This establishes the diagnostic image's hooks, NOT
+  byte-for-byte parity with the inaccessible original installed image.
+- MA observations were default-off and one-shot. Listener copied its existing
+  PCM ring outside the buffer lock; it did not add another decoder. Existing
+  Listener requirements and the proxy playback path were unchanged.
+- Two Listener attempts using a local image as the build base failed because
+  the builder tried resolving that local-only name through Docker Hub. The
+  original Listener was restored and verified before the successful standard
+  source build, temporary version `1.6.7-metadata1-clock1`.
+- MA `2.10.16-clock1` refused startup before importing any data: Supervisor
+  reported original MA as `error` rather than `stopped`. The reason for that
+  original stop-state classification was not established. Explicit stop,
+  already-disabled original watchdog, and refused HTTP port were verified.
+  Tested revision `2.10.16-clock2` required an inactive `stopped`/`error` state,
+  watchdog false, and a refused TCP connection to port 8095. A running state,
+  enabled watchdog, occupied port, or other connection error still blocked
+  startup. The original server identity and HomeView player were verified
+  before playback; volume remained 54%.
+
+The diagnostic started a stream through the existing proxy using MA's native
+queue API. HA's original MA entity was unavailable while its original app
+was inactive; its integration configuration was not changed to point at the
+clone. No TV, grouping, volume or manual-pause command was sent.
+
+### Completed captures and their limits
+
+Brett confirmed music audible, and later clarified that music was present
+during capture; runout began afterward. Chat receipt times were not used as
+acoustic timestamps. The arm file was created at 20:47:22 Green local time.
+
+| Observation | Recorded result |
+| --- | --- |
+| Listener PCM | Complete 60-second signed-16-bit stereo WAV, 44.1 kHz; 10,584,044 bytes including header |
+| Listener frame origin | Generation 1, frames 40,283,746 through 42,929,746 |
+| MA PCM | Complete 30-second float32 stereo feed, 44.1 kHz; 10,584,000 bytes |
+| MA feed origin | First byte 89,963,872; 651 feed observations, contiguous counters |
+| MA elapsed observations | 60 binary elapsed reports; media position 250.788 through 309.830 seconds |
+| MA cycle/member checks | Same START, stream/member identity and progress generation; no cumulative shift during capture |
+| Diagnostic active route | `AirPlay 2 (raop-compat, NTP)`, one HomeView |
+
+`AirPlayStream._handle_status_line` calls `_update_elapsed` for the binary's
+`elapsed_ms` status (`stream.py`, lines 1607-1612 and 1725-1734). These are MA's
+AirPlay binary elapsed observations, not independent acoustic measurements
+or proof of the speaker's actual rendered sample. The route label likewise
+does not verify protocol negotiation or synchronized multiroom in this test.
+
+Both probes reported `complete`, meaning their capture-integrity guards
+passed. That status does NOT mean the source/output mapping was accepted.
+The four files were transferred only to the local PC and independently
+SHA-256 checked against Green. Captures and copied credentials were never
+placed in Git or an external audio-analysis service.
+
+### Content comparison: rejected, not a playback failure
+
+MA float32 was converted offline to signed-16-bit WAV at the same rate and
+frame count. Its measured peak was 0.793889, with no non-finite or
+over-full-scale samples: this conversion did not clip or retime the capture.
+
+The original 20 ms grid rejected the first window (best correlation 0.9463).
+Offline refinement then searched all approximately 1 ms phases while
+preserving the same 20 ms RMS integration windows. Competition was evaluated
+globally across phases, not by choosing an apparently successful phase in
+isolation. The required correlation **0.97** and margin **0.08** were never
+lowered. Eight matcher tests pass, including a half-grid cut and rejection of
+a duplicate passage on a different phase.
+
+| Non-overlapping window | Best correlation | Competing correlation | Correlation gate |
+| --- | --- | --- | --- |
+| MA file 0-10 seconds | 0.964673 | 0.676152 | FAIL |
+| MA file 20-30 seconds | 0.952176 | 0.411040 | FAIL |
+
+Both best candidates shared file-relative offset 11.088004535 seconds, but
+**neither passed the correlation gate**. This is a provisional candidate,
+not an accepted anchor. That offset is between these two file origins, NOT
+needle-to-speaker delay or MA buffering; it must not be hard-coded.
+
+The conservative prototype's failure does not prove the recordings contain
+different music. The cause of the remaining envelope mismatch is unknown.
+No source-frame/MA-position mapping or uncertainty bound was accepted.
+No acoustic validation, pause/resume, reconnect, announcement or multiroom
+timing validation was performed in this run.
+
+### Verified rollback and next boundary
+
+- Original MA `2.10.16` is started, with original server identity, options,
+  automatic boot and watchdog false unchanged. Original persistent data was
+  not overwritten or replaced with the diagnostic copy.
+- Listener alone was restored from backup; its restore job completed at
+  100% with no errors. Original version `1.6.7-metadata1` is started.
+  Original Dockerfile, manifest and `run.py` SHA-256 fingerprints match.
+  The two added source-probe helper files were removed.
+- The normal HA MA service resumed the existing proxy stream only after
+  HomeView was idle, available, volume 54%, turntable on and manual pause off.
+  HA and native MA reported playback; the queue clock advanced. Speaker
+  output after rollback was not separately acoustically timed.
+- The temporary MA app/image and its local source folder were uninstalled/
+  removed and the app store reloaded. Installed diagnostic count is zero.
+  Its private MA backup extraction and Green capture/arm files were removed
+  after transfer verification; the recovery backup and private PC evidence
+  remain. No experimental data was copied back.
+- The restored Listener subsequently reported source `runout`, consistent
+  with Brett's observation. This is source detection, not implementation of
+  five delivered seconds, automatic waiting/pause, End of Side artwork or
+  the reminder. Those features remain unimplemented.
+- Full suites pass **90 Catalog + 80 Listener**. Private build/probe tests
+  pass **12**, matcher tests **8**. No packages were installed on the PC.
+
+Next is bounded offline examination of the retained waveforms and inspected
+processing path to explain the metric failure, without guessing its cause
+or relaxing thresholds to fit this example. A further live/acoustic
+experiment requires preparation and approval after that review. Do not
+install a continuous timing learner or enable automatic Runout actions.
+The independently committed gap corrections still await push/deployment
+approval; the supplied End of Side image remains in HA media.
