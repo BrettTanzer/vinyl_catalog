@@ -2,3 +2,4 @@
 httpcore2==2.16.2
 httpx2==2.16.2
 truststore==0.10.5
+ruamel.yaml==0.18.16

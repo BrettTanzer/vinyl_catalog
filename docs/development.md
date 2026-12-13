@@ -20,6 +20,32 @@ dependency is installed. These packages installed successfully in a fresh
 CPython 3.15.2 Windows ARM64 environment. The experimental Home Assistant
 Linux ARM64 container has also built and started.
 
+## Experimental runout pause and resume
+
+`home_assistant/turntable_runout.yaml` is a local, opt-in Home Assistant package;
+it has not been installed, schema-checked on Home Assistant, or live-tested.
+It preserves the existing announcement and audio path. Its enable and waiting
+helpers both start off after a Home Assistant restart. Installing it requires
+adding it to the existing `homeassistant.packages` configuration without
+replacing other packages, checking the complete HA configuration, and obtaining
+separate approval before changing Green or enabling the helper.
+
+After a new Listener candidate, it waits five seconds and, if its guards still
+hold, asks HomeView to pause. It records a waiting state only after HA reports
+the player paused or idle. Fresh next-side music can resume that owned pause;
+manual-pause helper, turntable-off, source failure, unexpected playback, or
+disabling the feature cancels ownership. It reports unconfirmed pause/resume
+through a persistent notification. A direct native Pause while already paused
+may produce no state change, so it can still be overridden by automatic resume;
+Brett accepted this experimental limitation.
+
+The five seconds start at the **source candidate**, not at the speaker. Playback
+can pause too early or too late, and one coincident announcement does not verify
+timing. The existing announcement is unchanged. Waiting artwork, reminder,
+chime, recognition suppression, and reliable speaker-output alignment are not
+implemented by this package. The YAML tests validate its guard structure, not
+Home Assistant execution, Music Assistant behavior, or audible timing.
+
 ## SQLite database layer
 
 - Database connection and initialization code: `src/vinyl_catalog/database.py`
