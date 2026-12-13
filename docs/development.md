@@ -169,7 +169,10 @@ When a `GEMINI_API_KEY` is configured, the same transient JPEG is sent to
 Gemini with Google Search grounding.
 Gemini returns structured artist, album, observed text, and Discogs-query clues;
 Catalog persists neither the photo nor Gemini's response and still resolves
-the album through Discogs. “Why these matches?” labels Gemini-derived queries.
+the album through Discogs. Catalog also checks the verified master's release
+versions when Gemini supplies catalog number, label, country, and/or year. A
+unique Discogs version becomes reference metadata only; the Copy remains
+unresolved. “Why these matches?” labels Gemini-derived queries.
 
 Rapid-fire onboarding creates the Copy with unknown/empty optional fields and
 `pressing_status = unresolved`. The Review action also sets the persistent

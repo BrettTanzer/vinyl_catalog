@@ -148,12 +148,16 @@ def _triage(detail: dict[str, Any]) -> dict[str, Any]:
 
 
 def _candidate_from_master(
-    discogs: DiscogsClient, master: dict[str, Any]
+    discogs: DiscogsClient,
+    master: dict[str, Any],
+    *,
+    release_id: Optional[int] = None,
+    reference_summary: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     master_id = _positive_id(master.get("id"))
     if master_id is None:
         return None
-    release_id = _positive_id(master.get("main_release"))
+    release_id = release_id or _positive_id(master.get("main_release"))
     if release_id is None:
         master = discogs.get_master(master_id)["detail"]
         release_id = _positive_id(master.get("main_release"))
@@ -190,7 +194,10 @@ def _candidate_from_master(
         "formats": detail.get("format_descriptions", []),
         "thumbnail": image,
         "resource_url": f"https://www.discogs.com/master/{master_id}",
-        "distinguishing_summary": "Discogs designated main release; pressing not verified",
+        "distinguishing_summary": (
+            reference_summary
+            or "Discogs designated main release; pressing not verified"
+        ),
         "reference_release": {
             "discogs_release_id": release_id,
             "year": detail.get("year"),
@@ -201,6 +208,48 @@ def _candidate_from_master(
             "triage": _triage(detail),
         },
     }
+
+
+def _normalized_pressing_value(value: object) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value).casefold()) if value else ""
+
+
+def _gemini_release_id(
+    discogs: DiscogsClient,
+    master_id: int,
+    fallback: dict[str, Any],
+) -> Optional[int]:
+    catalog_number = _normalized_pressing_value(fallback.get("catalog_number"))
+    label = _normalized_pressing_value(fallback.get("label"))
+    country = _normalized_pressing_value(fallback.get("country"))
+    year = _normalized_pressing_value(fallback.get("year"))
+    if not catalog_number and not (label and (country or year)):
+        return None
+
+    versions = discogs.get_master_versions(master_id)["versions"]
+    candidates = []
+    for version in versions:
+        if not isinstance(version, dict):
+            continue
+        release_id = _positive_id(version.get("id"))
+        if release_id is None:
+            continue
+        version_catalog = _normalized_pressing_value(version.get("catno"))
+        version_label = _normalized_pressing_value(version.get("label"))
+        version_country = _normalized_pressing_value(version.get("country"))
+        version_year = _normalized_pressing_value(version.get("released"))
+        if catalog_number and catalog_number != version_catalog:
+            continue
+        if label and label not in version_label:
+            continue
+        if country and country != version_country:
+            continue
+        if year and year != version_year[:4]:
+            continue
+        candidates.append(release_id)
+
+    unique = list(dict.fromkeys(candidates))
+    return unique[0] if len(unique) == 1 else None
 
 
 def search_masters(
@@ -374,7 +423,24 @@ def photo_matches(
         candidate = masters[master_id]
         if "discogs_release_id" not in candidate:
             master = discogs.get_master(master_id)["detail"]
-            candidate = _candidate_from_master(discogs, master)
+            reference_release_id = None
+            if gemini_fallback is not None and any(
+                source.startswith("gemini:")
+                for source in evidence[master_id]["matched_by"]
+            ):
+                reference_release_id = _gemini_release_id(
+                    discogs, master_id, gemini_fallback
+                )
+            candidate = _candidate_from_master(
+                discogs,
+                master,
+                release_id=reference_release_id,
+                reference_summary=(
+                    "Discogs release matches Gemini sleeve clues; pressing not verified"
+                    if reference_release_id is not None
+                    else None
+                ),
+            )
             if candidate is None:
                 continue
         candidate["match_evidence"] = {

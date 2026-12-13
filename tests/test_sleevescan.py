@@ -270,6 +270,9 @@ class SleeveScanTests(unittest.TestCase):
             captured["payload"]["response_format"]["mime_type"],
             "application/json",
         )
+        schema = captured["payload"]["response_format"]["schema"]
+        self.assertIn("catalog_number", schema["properties"])
+        self.assertIn("edition", schema["properties"])
 
     def test_gemini_reports_safe_http_error_detail(self):
         def opener(_request, timeout):
@@ -482,6 +485,58 @@ class SleeveScanTests(unittest.TestCase):
         result = photo_matches(vision, discogs, b"photo", gemini)
 
         self.assertEqual(result["matches"][0]["master_id"], 88)
+
+    def test_unique_gemini_pressing_clues_select_reference_release(self):
+        discogs = self._discogs()
+        vision = Mock()
+        vision.analyze.return_value = {}
+        gemini = Mock(configured=True)
+        gemini.identify.return_value = {
+            "artist": "Test Artist",
+            "album": "Test Album",
+            "observed_text": "Test Artist\nTest Album\nT-42 / US / 1984",
+            "label": "Test Label",
+            "catalog_number": "T-42",
+            "country": "US",
+            "year": "1984",
+            "barcode": "",
+            "edition": "Original issue",
+            "alternate_titles": [],
+            "search_queries": ["Test Artist Test Album"],
+        }
+        discogs.get_master_versions.return_value = {
+            "versions": [
+                {
+                    "id": 77,
+                    "catno": "T-42",
+                    "label": "Test Label",
+                    "country": "US",
+                    "released": "1984",
+                },
+                {
+                    "id": 78,
+                    "catno": "T-42-R",
+                    "label": "Test Label",
+                    "country": "UK",
+                    "released": "1985",
+                },
+            ],
+            "rate_limit": {},
+        }
+        original_detail = discogs.get_release.return_value["detail"]
+        discogs.get_release.side_effect = lambda release_id: {
+            "detail": {**original_detail, "id": release_id},
+            "rate_limit": {},
+        }
+
+        result = photo_matches(vision, discogs, b"photo", gemini)
+
+        self.assertEqual(result["matches"][0]["discogs_release_id"], 77)
+        self.assertIn(
+            "matches Gemini sleeve clues",
+            result["matches"][0]["distinguishing_summary"],
+        )
+        discogs.get_master_versions.assert_called_once_with(88)
 
 
 if __name__ == "__main__":

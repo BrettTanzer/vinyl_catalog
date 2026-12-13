@@ -92,6 +92,8 @@ class GeminiSleeveClient:
             "Identify the music album shown in this record-sleeve photo. "
             "Read all visible artist, title, label, catalog number, track-name, "
             "back-cover, and spine text into observed_text, preserving line breaks. "
+            "Also return any visible pressing clues separately: label, catalog "
+            "number, country, year, barcode, and edition wording. "
             "Use Google Search only when useful to resolve the album. "
             "Return uncertain fields as empty strings or arrays. Do not identify "
             "a pressing or Discogs release as exact. "
@@ -102,6 +104,12 @@ class GeminiSleeveClient:
                 "artist": {"type": "string"},
                 "album": {"type": "string"},
                 "observed_text": {"type": "string"},
+                "label": {"type": "string"},
+                "catalog_number": {"type": "string"},
+                "country": {"type": "string"},
+                "year": {"type": "string"},
+                "barcode": {"type": "string"},
+                "edition": {"type": "string"},
                 "alternate_titles": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -116,6 +124,12 @@ class GeminiSleeveClient:
                 "artist",
                 "album",
                 "observed_text",
+                "label",
+                "catalog_number",
+                "country",
+                "year",
+                "barcode",
+                "edition",
                 "alternate_titles",
                 "search_queries",
             ],
