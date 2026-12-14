@@ -1,6 +1,6 @@
-name: "Turntable Metadata"
+name: "Moxy Turntable Metadata"
 description: "Adds metadata and a HomeView player page to the A2D2 stream"
-version: "1.3.3"
+version: "1.3.4"
 slug: "turntable_metadata"
 init: false
 arch:
