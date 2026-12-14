@@ -200,6 +200,17 @@ class CatalogAPITests(unittest.TestCase):
             ), self.assertRaisesRegex(ValueError, "at least 32 URL-safe"):
                 create_app(self.database_path)
 
+    def test_lan_mode_allows_direct_catalog_access_without_supervisor_login(self):
+        environment = {
+            "VINYL_CATALOG_INGRESS_ONLY": "1",
+            "VINYL_CATALOG_ALLOW_LAN": "1",
+        }
+        with patch.dict("os.environ", environment):
+            app = create_app(self.database_path)
+        with TestClient(app, client=("192.168.4.100", 1234)) as lan_client:
+            self.assertEqual(lan_client.get("/").status_code, 200)
+            self.assertEqual(lan_client.get("/api/collection").status_code, 200)
+
     def test_artist_album_relationship_alias_and_updates(self):
         artist_response = self.client.post(
             "/api/artists",

@@ -866,21 +866,24 @@ def create_app(
         if listener_api_key and not re.fullmatch(r"[A-Za-z0-9_-]{32,}", listener_api_key):
             raise ValueError("Listener key must be at least 32 URL-safe characters")
 
-        @app.middleware("http")
-        async def restrict_addon_access(request: Request, call_next):
-            from_supervisor = request.client and request.client.host == "172.30.32.2"
-            supplied = request.headers.get("authorization", "")
-            listener_allowed = (
-                bool(listener_api_key)
-                and request.method == "GET"
-                and request.url.path == "/api/playback/selection"
-                and hmac.compare_digest(
-                    supplied.encode("utf-8"), f"Bearer {listener_api_key}".encode("utf-8")
+        if os.environ.get("VINYL_CATALOG_ALLOW_LAN") != "1":
+
+            @app.middleware("http")
+            async def restrict_addon_access(request: Request, call_next):
+                from_supervisor = request.client and request.client.host == "172.30.32.2"
+                supplied = request.headers.get("authorization", "")
+                listener_allowed = (
+                    bool(listener_api_key)
+                    and request.method == "GET"
+                    and request.url.path == "/api/playback/selection"
+                    and hmac.compare_digest(
+                        supplied.encode("utf-8"),
+                        f"Bearer {listener_api_key}".encode("utf-8"),
+                    )
                 )
-            )
-            if not from_supervisor and not listener_allowed:
-                return _error_response(403, "forbidden", "Access denied.")
-            return await call_next(request)
+                if not from_supervisor and not listener_allowed:
+                    return _error_response(403, "forbidden", "Access denied.")
+                return await call_next(request)
 
     router = APIRouter(
         prefix="/api",
