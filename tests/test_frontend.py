@@ -22,6 +22,10 @@ class FrontendContractTests(unittest.TestCase):
         entry = self.client.get("/")
         self.assertEqual(entry.status_code, 200)
         self.assertIn("text/html", entry.headers["content-type"])
+        self.assertEqual(
+            entry.headers["cache-control"],
+            "no-store, no-cache, must-revalidate",
+        )
         self.assertIn("Vinyl Catalog", entry.text)
         self.assertIn("© 2026 MoxyAI LLC", entry.text)
 
@@ -31,10 +35,18 @@ class FrontendContractTests(unittest.TestCase):
         css = self.client.get("/static/styles.css")
         self.assertEqual(css.status_code, 200)
         self.assertIn("text/css", css.headers["content-type"])
+        self.assertEqual(
+            css.headers["cache-control"],
+            "no-store, no-cache, must-revalidate",
+        )
 
         javascript = self.client.get("/static/app.js")
         self.assertEqual(javascript.status_code, 200)
         self.assertIn("javascript", javascript.headers["content-type"])
+        self.assertEqual(
+            javascript.headers["cache-control"],
+            "no-store, no-cache, must-revalidate",
+        )
 
     def test_existing_api_and_docs_remain_available(self):
         health = self.client.get("/api/health")

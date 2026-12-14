@@ -77,6 +77,20 @@ from .vision import (
 )
 
 
+NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(NO_CACHE_HEADERS)
+        return response
+
+
 logger = logging.getLogger(__name__)
 
 _MAX_PRESSING_DETAIL_LOOKUPS = 20
@@ -1839,12 +1853,12 @@ def create_app(
     if static_dir.is_dir():
         app.mount(
             "/static",
-            StaticFiles(directory=str(static_dir)),
+            RevalidatedStaticFiles(directory=str(static_dir)),
             name="vinyl-catalog-static",
         )
 
         def frontend_index():
-            return FileResponse(static_dir / "index.html")
+            return FileResponse(static_dir / "index.html", headers=NO_CACHE_HEADERS)
 
         app.add_api_route(
             "/",
