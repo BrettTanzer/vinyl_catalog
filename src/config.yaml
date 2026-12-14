@@ -1,5 +1,5 @@
 name: "Moxy Vinyl Catalog"
-version: "0.3.0"
+version: "0.3.1"
 slug: "vinyl_catalog"
 description: "Persistent vinyl collection catalog."
 arch:
@@ -11,9 +11,9 @@ boot: auto
 ingress: true
 ingress_port: 8099
 ports:
-  8099/tcp: 80
+  8099/tcp: 8099
 ports_description:
-  8099/tcp: "Direct LAN access for http://vinylcatalog"
+  8099/tcp: "Direct LAN access for http://vinylcatalog:8099"
 panel_title: "Moxy Vinyl Catalog"
 panel_icon: "mdi:album"
 services:
