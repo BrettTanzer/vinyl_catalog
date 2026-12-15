@@ -21,24 +21,23 @@ widget catalog behavior.
    require it recently unlocked on the same network — fails the
    no-iPhone requirement, so never load-bearing.
 
-## Native widget set (M1a — configured; behavior unverified)
+## Native widget set
 
-| Widget | Entity | ON | OFF |
-| --- | --- | --- | --- |
-| Turntable | `input_boolean.turntable_on` (existing accessory) | configured automation calls `script.turntable`, intended to play the MA "Turntable" radio item on HomeView (default room: Living Room); audible start is unverified | configured automation calls the legacy `turntable_off` toggle and `script.turntable_stop`, intended to unjoin the bedroom pair and stop HomeView; behavior is unverified |
-| Pause | `input_boolean.turntable_pause` | configured automation calls `media_player.media_pause` for HomeView; latch behavior is unverified | configured automation calls `media_player.media_play`; M1 live-resume behavior is unverified, and does not preserve a cursor |
-| Bedroom | `switch.turntable_bedroom` (template) | configured to join both pair members (`living_room_living_room_2_2` + `living_room_living_room_dual`) together; live behavior is unverified | configured to unjoin both; live behavior is unverified |
+| Control | Entity | Behavior |
+| --- | --- | --- |
+| Start Turntable | `input_button.turntable_start` | Momentary user-intent action. It adopts a still-valid HomeView queue with `media_album_name == "Turntable"`, or loads the Turntable radio and verifies Playing. Repeated presses are safe and clear a prior manual Pause latch. |
+| Stop Turntable | `input_button.turntable_stop` | Momentary stop action. It clears intent/ownership and only stops a HomeView session still owned by Turntable. |
+| Pause | `input_boolean.turntable_pause` | Explicit/manual pause latch. Native HomeView playing-to-paused/idle transitions also set this latch; Start Turntable clears it. |
+| Bedroom | `switch.turntable_bedroom` (template) | Join/unjoin the Bedroom pair. This behavior remains separate from Turntable ownership. |
 
 The Bedroom state template is configured to check the HomeView player's
 group membership. Its attribute/key and reported state have not been
 validated against live HA state. "All Rooms" is deferred: with one
 non-default room today, it duplicates the Bedroom switch.
 
-On 2026-12-11 Brett confirmed that all three widgets were visible and
-added them to the HomeView dashboard. Playback and group behavior remain
-untested. The Turntable start automation was corrected to call the
-registered `script.turntable_2` action; its entity is named
-`script.turntable`. The corrected action has not been playback-tested.
+The persistent `input_boolean.turntable_on` control is legacy. The control
+package disables its `HomeView Turntable Control` automation at HA startup to
+avoid stale ON state overriding the momentary button model.
 
 ## Room media-player comparison
 

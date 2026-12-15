@@ -4,7 +4,7 @@ from pathlib import Path
 from ruamel.yaml import YAML
 
 
-PACKAGE = Path(__file__).resolve().parents[1] / "home_assistant" / "turntable_runout.yaml"
+PACKAGE = Path(__file__).resolve().parents[1] / "home_assistant" / "turntable_control.yaml"
 
 
 def state_conditions(items):
@@ -35,7 +35,8 @@ class RunoutAutomationTests(unittest.TestCase):
         interrupted = {item["entity_id"] for item in wait["wait_for_trigger"]}
         self.assertTrue({
             "input_boolean.turntable_auto_runout",
-            "input_boolean.turntable_on",
+            "input_boolean.turntable_intent",
+            "input_boolean.turntable_owned",
             "input_boolean.turntable_pause",
             "media_player.living_room_homeview",
             "sensor.vinyl_listener_vinyl_source_state",
@@ -52,13 +53,17 @@ class RunoutAutomationTests(unittest.TestCase):
         pause_index = next(i for i, item in enumerate(actions)
                            if item.get("action") == "media_player.media_pause")
         self.assertLess(pause_index, next(i for i, item in enumerate(actions) if "wait_template" in item))
-        waiting = actions[-1]["choose"][0]
+        waiting_on = next(
+            item for item in actions
+            if item.get("action") == "input_boolean.turn_on"
+            and item.get("target", {}).get("entity_id") == "input_boolean.turntable_auto_runout_waiting"
+        )
+        self.assertLess(actions.index(waiting_on), pause_index)
+        completed = actions[-1]["choose"][0]
         self.assertTrue(any("wait.completed" in item.get("value_template", "")
-                            for item in waiting["conditions"]))
+                            for item in completed["conditions"]))
         self.assertTrue(any("manual_pause_revision" in item.get("value_template", "")
-                            for item in waiting["conditions"]))
-        self.assertEqual(waiting["sequence"][0]["target"]["entity_id"],
-                         "input_boolean.turntable_auto_runout_waiting")
+                            for item in completed["conditions"]))
 
     def test_resume_requires_owned_pause_fresh_music_and_no_manual_pause(self):
         automation = self.automations["turntable_experimental_runout_resume"]
@@ -67,7 +72,8 @@ class RunoutAutomationTests(unittest.TestCase):
         guards = state_conditions(automation["condition"])
         self.assertEqual(guards["input_boolean.turntable_auto_runout_waiting"], "on")
         self.assertEqual(guards["input_boolean.turntable_auto_runout"], "on")
-        self.assertEqual(guards["input_boolean.turntable_on"], "on")
+        self.assertEqual(guards["input_boolean.turntable_intent"], "on")
+        self.assertEqual(guards["input_boolean.turntable_owned"], "on")
         self.assertEqual(guards["input_boolean.turntable_pause"], "off")
         self.assertEqual(guards["sensor.vinyl_listener_vinyl_source_state"], "music")
         templates = " ".join(item.get("value_template", "") for item in automation["condition"])
@@ -82,12 +88,49 @@ class RunoutAutomationTests(unittest.TestCase):
         automation = self.automations["turntable_experimental_runout_cancel"]
         triggers = {item["entity_id"]: item["to"] for item in automation["trigger"]}
         self.assertEqual(triggers["input_boolean.turntable_pause"], "on")
-        self.assertEqual(triggers["input_boolean.turntable_on"], "off")
+        self.assertEqual(triggers["input_boolean.turntable_intent"], "off")
+        self.assertEqual(triggers["input_boolean.turntable_owned"], "off")
         self.assertEqual(triggers["input_boolean.turntable_auto_runout"], "off")
         self.assertIn("unavailable", triggers["sensor.vinyl_listener_vinyl_source_state"])
-        self.assertIn("playing", triggers["media_player.living_room_homeview"])
+        self.assertIn("unavailable", triggers["media_player.living_room_homeview"])
         self.assertEqual(automation["action"][0]["target"]["entity_id"],
                          "input_boolean.turntable_auto_runout_waiting")
+
+    def test_momentary_start_arms_intent_and_adopts_existing_turntable_queue(self):
+        self.assertIn("turntable_intent", self.package["input_boolean"])
+        self.assertIn("turntable_owned", self.package["input_boolean"])
+        self.assertIn("turntable_start", self.package["input_button"])
+        script = self.package["script"]["turntable_play_homeview"]
+        script_text = str(script)
+        self.assertIn("input_boolean.turntable_intent", script_text)
+        self.assertIn("media_album_name", script_text)
+        self.assertIn("Turntable", script_text)
+        start = self.automations["turntable_start_button"]
+        self.assertEqual(start["trigger"][0]["entity_id"], "input_button.turntable_start")
+        self.assertEqual(start["action"][0]["action"], "script.turntable_play_homeview")
+
+    def test_native_pause_and_other_source_are_preserved_as_user_intent(self):
+        pause = self.automations["turntable_native_manual_pause"]
+        self.assertEqual(pause["trigger"][0]["from"], "playing")
+        self.assertIn("paused", pause["trigger"][0]["to"])
+        self.assertEqual(
+            pause["action"][0]["target"]["entity_id"],
+            "input_boolean.turntable_pause",
+        )
+        handoff = self.automations["turntable_other_source_handoff"]
+        self.assertIn("media_album_name", str(handoff["condition"]))
+        self.assertIn("turntable", str(handoff["condition"]).lower())
+        self.assertEqual(handoff["action"][0]["action"], "input_boolean.turn_off")
+        self.assertTrue({"input_boolean.turntable_intent", "input_boolean.turntable_owned"} <=
+                        set(handoff["action"][0]["target"]["entity_id"]))
+
+    def test_legacy_switch_automation_is_disabled_at_startup(self):
+        automation = self.automations["turntable_legacy_switch_disabled"]
+        self.assertEqual(automation["trigger"][0]["event"], "start")
+        self.assertEqual(
+            automation["action"][0]["target"]["entity_id"],
+            "automation.homeview_turntable_control",
+        )
 
 
 if __name__ == "__main__":

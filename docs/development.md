@@ -51,41 +51,48 @@ not transient sleeve text, photos, prompts, responses or credentials. Existing
 saved options or a retained switch command can override the fresh-install
 default. Deployment and enabling Preview diagnostics require separate approval.
 
-## Experimental runout pause and resume
+## Turntable intent, ownership, and runout
 
-`home_assistant/turntable_runout.yaml` is an opt-in Home Assistant package.
-The commit `20f658e` version was installed on Green after an encrypted backup,
-an HA configuration check, and Brett's approval of a Core restart. Its
-automations and helpers registered, and one live automatic-pause test succeeded
-after audible runout. A subsequent uninterrupted live cycle also paused and
-audibly resumed on the next side, though Now Playing showed a previous Apple
-Music selection while waiting. The cause remains unknown. It preserves the existing announcement
-and audio path. Its enable and waiting helpers both start off after a Home
-Assistant restart. Further deployment changes require separate approval.
+`home_assistant/turntable_control.yaml` is the Home Assistant control package.
+It replaces the stale persistent ON/OFF switch trigger with momentary
+**Start Turntable** and **Stop Turntable** buttons. Start records user intent,
+adopts an existing `media_album_name == "Turntable"` session when possible,
+otherwise loads the Turntable radio and verifies that HomeView enters Playing.
+Stop clears intent and ownership and only stops a HomeView session still owned
+by the Turntable queue.
 
-Brett accepts the observed paused-to-idle transition and backing out of the
-turntable Now Playing display, provided automatic next-side resume continues
-to work. Do not add keepalive playback to prevent it. The observed interval
-was about 31 seconds, not a configured shutdown timer; its cause remains
-unverified. Waiting ownership survives the idle transition.
+The package tracks three independent states across transitions:
 
-After a new Listener candidate, it waits five seconds and, if its guards still
-hold, asks HomeView to pause. It records a waiting state only after HA reports
-the player paused or idle. Fresh next-side music can resume that owned pause;
-manual-pause helper, turntable-off, source failure, unexpected playback, or
-disabling the feature cancels ownership. It reports unconfirmed pause/resume
-through a persistent notification. A direct native Pause while already paused
-may produce no state change, so it can still be overridden by automatic resume;
-use the Turntable Pause switch to cancel waiting instead. Brett chose to keep
-automatic resume with that explicit control; native Pause while already paused
-remains undetectable by the current automation. In a live waiting-state test,
-the switch cleared waiting and the next side did not resume playback.
+- `turntable_intent`: the user still wants vinyl playback.
+- `turntable_owned`: the configured HomeView player still belongs to Turntable.
+- `turntable_auto_runout_waiting`: an automatic runout pause is awaiting the
+  next side.
 
-Listener commit `eb13852` is deployed and suppresses new recognition while the
-source reports runout, without stopping source monitoring. In the checked live
-runout logs no new recognition was observed; after the next side began,
-automatic playback and recognition resumed. Cancellation of an already-running
-capture is covered by automated tests but was not exercised in that live test.
+Manual Pause and runout pause therefore cannot be confused. A native
+playing-to-paused/idle transition latches the existing manual-pause helper and
+blocks automatic resume until Start Turntable is pressed again. Apple Music or
+another queue taking over clears intent and ownership; vinyl audio cannot
+interrupt it. Home Assistant startup clears all transient intent/ownership
+state, and the legacy `HomeView Turntable Control` automation is disabled so a
+persistent switch cannot race the button model.
+
+The runout helpers start off. A source runout candidate waits five seconds,
+then records runout ownership before pausing so the pause transition itself is
+not interpreted as a manual pause. Fresh next-side music resumes only when
+intent, ownership, source freshness, and the absence of manual pause all remain
+valid. The package still reports failed pause/resume through notifications.
+
+The previous `turntable_runout.yaml` package was opt-in and installed on Green
+after a backup and configuration check. Its live automatic pause/resume test
+succeeded, but its persistent switch and stale ownership behavior are replaced
+by this control package.
+
+Do not add keepalive playback to prevent the observed paused-to-idle
+transition. Waiting ownership survives it.
+
+Listener suppresses new recognition while the source reports runout, without
+stopping source monitoring. Cancellation of an already-running capture is
+covered by automated tests but was not exercised in that live test.
 
 The five seconds start at the **source candidate**, not at the speaker. Playback
 can pause too early or too late, and one coincident announcement does not verify
