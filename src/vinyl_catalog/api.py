@@ -436,6 +436,7 @@ class PlaybackSelectionResponse(ResponseModel):
 class RecognitionMatchRequest(RequestModel):
     artist: str = Field(min_length=1)
     title: str = Field(min_length=1)
+    isrc: Optional[str] = Field(default=None, min_length=1)
 
 
 class RecognitionMatchResponse(ResponseModel):
@@ -1233,7 +1234,7 @@ def create_app(
     def match_playback_recognition(
         body: RecognitionMatchRequest, service: CatalogService = service_dep
     ):
-        return service.match_recognition(body.artist, body.title)
+        return service.match_recognition(body.artist, body.title, body.isrc)
 
     @router.post(
         "/artists",

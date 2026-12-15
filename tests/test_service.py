@@ -117,6 +117,21 @@ class CatalogServiceTests(unittest.TestCase):
         self.assertEqual(exact["status"], "exact")
         self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
 
+    def test_recognition_prefers_isrc_over_provider_title_text(self):
+        _, _, _, copy, _, _, track = self._catalog_tree()
+        self.service.add_identifier(
+            "track", track["track_id"], "isrc", "USAAA0000001", "test"
+        )
+
+        exact = self.service.match_recognition(
+            "Provider Artist",
+            "Provider Title (Live Version)",
+            "US-AAA-00-00001",
+        )
+
+        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+
     def test_catalog_duration_source_is_validated_and_cleared_on_value_change(self):
         _, _, _, _, _, side, track = self._catalog_tree()
         stored = self.service.update_track(

@@ -1911,14 +1911,22 @@ class CatalogService:
     def clear_playback_copy(self) -> None:
         self.connection.execute("DELETE FROM playback_selection WHERE singleton = 1")
 
-    def match_recognition(self, artist: str, title: str) -> Dict[str, object]:
+    def match_recognition(
+        self, artist: str, title: str, isrc: Optional[str] = None
+    ) -> Dict[str, object]:
         def normalized(value: object) -> str:
             if not isinstance(value, str):
                 return ""
             return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
+        def normalized_isrc(value: object) -> str:
+            if not isinstance(value, str):
+                return ""
+            return re.sub(r"[^A-Z0-9]", "", value.upper())
+
         artist_key = normalized(artist)
         title_key = normalized(title)
+        isrc_key = normalized_isrc(isrc)
         session_title = re.fullmatch(
             r"(?P<base>.+?)\s+\(session\s+(?P<number>[1-9][0-9]*)\)",
             title_key,
@@ -1940,9 +1948,18 @@ class CatalogService:
                 if isinstance(link, dict) and isinstance(link.get("artist"), dict):
                     artist_keys.add(normalized(link["artist"].get("canonical_name")))
             artist_keys.discard("")
-            if artist_key not in artist_keys:
+            matching_isrc = isrc_key and any(
+                identifier.get("identifier_type") == "isrc"
+                and normalized_isrc(identifier.get("value")) == isrc_key
+                for disc in record.get("discs", [])
+                for side in disc.get("sides", [])
+                for track in side.get("tracks", [])
+                for identifier in track.get("identifiers", [])
+                if isinstance(identifier, dict)
+            )
+            if not matching_isrc and artist_key not in artist_keys:
                 continue
-            if any(
+            if matching_isrc or any(
                 normalized(track.get("title")) in title_keys
                 for disc in record.get("discs", [])
                 for side in disc.get("sides", [])
