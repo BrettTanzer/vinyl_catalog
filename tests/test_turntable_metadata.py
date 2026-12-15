@@ -25,7 +25,6 @@ class TurntableMetadataTests(unittest.TestCase):
     def setUp(self):
         proxy.recognized_track = None
         proxy.listener_source_state = None
-        proxy.catalog_playback_metadata = None
         proxy.last_icy_artwork = None
         proxy.last_icy_title = None
         proxy.icy_artwork_marker = ""
@@ -46,10 +45,21 @@ class TurntableMetadataTests(unittest.TestCase):
 
     def test_listener_snapshot_uses_one_consistent_timestamped_entity(self):
         response = state_response(
-            title="Song", artist="Other Artist", recognized_at="2026-12-11T12:00:00+00:00"
+            title="Song",
+            artist="Other Artist",
+            album_art="https://example.test/song.png",
+            recognized_at="2026-12-11T12:00:00+00:00",
         )
         with patch.object(proxy.urllib.request, "urlopen", return_value=response):
-            self.assertEqual(proxy.listener_track(), ("Other Artist", "Song"))
+            self.assertEqual(
+                proxy.listener_track(),
+                (
+                    "Other Artist",
+                    "Song",
+                    "https://example.test/song.png",
+                    "recognized",
+                ),
+            )
 
     def test_idle_or_incomplete_snapshot_is_not_presented_as_identified(self):
         with patch.object(proxy.urllib.request, "urlopen", return_value=state_response("Idle")):
@@ -73,55 +83,17 @@ class TurntableMetadataTests(unittest.TestCase):
         )
         self.assertEqual(self.metadata["album"], "Selected Album")
 
-    def test_catalog_selection_overrides_stale_helpers(self):
-        proxy.catalog_playback_metadata = {
-            "artist": "Billy Joel",
-            "album": "Piano Man",
-            "artwork": "https://example.test/piano-man.png",
-        }
-        with patch.object(proxy, "get_state", side_effect=[
-            "Bette Midler",
-            "The Divine Miss M",
-            "https://example.test/old-cover.png",
-            "off",
-        ]):
-            metadata = proxy.current_metadata()
-        self.assertEqual(metadata["artist"], "Billy Joel")
-        self.assertEqual(metadata["album"], "Piano Man")
-        self.assertEqual(metadata["title"], "Piano Man")
-        self.assertEqual(metadata["artwork"], "https://example.test/piano-man.png")
-
-    def test_catalog_selection_maps_primary_cover_and_artist(self):
-        payload = {
-            "record": {
-                "album": {
-                    "title": "Piano Man",
-                    "artists": [
-                        {
-                            "credited_name": "Billy Joel",
-                            "artist": {"canonical_name": "Billy Joel"},
-                        }
-                    ],
-                    "images": [
-                        {"is_primary": False, "external_url": "https://example.test/back.png"},
-                        {"is_primary": True, "external_url": "https://example.test/front.png"},
-                    ],
-                }
-            }
-        }
-        with patch.object(
-            proxy.urllib.request,
-            "urlopen",
-            return_value=io.BytesIO(json.dumps(payload).encode()),
-        ):
-            self.assertEqual(
-                proxy.catalog_selection(),
-                {
-                    "artist": "Billy Joel",
-                    "album": "Piano Man",
-                    "artwork": "https://example.test/front.png",
-                },
-            )
+    def test_recognized_track_artwork_overrides_stale_helpers(self):
+        proxy.recognized_track = (
+            "Billy Joel",
+            "Travellin' Prayer",
+            "https://example.test/piano-man.png",
+            "recognized",
+        )
+        text = self.icy_text()
+        self.assertIn("StreamTitle='Billy Joel - Travellin Prayer';", text)
+        self.assertIn("StreamUrl='https://example.test/piano-man.png';", text)
+        self.assertNotIn("Selected Album", text)
 
     def test_artwork_only_change_forces_one_invisible_title_refresh(self):
         first = self.icy_text()
@@ -142,10 +114,19 @@ class TurntableMetadataTests(unittest.TestCase):
         response = state_response(
             title="Song", artist="Other Artist", recognized_at="2026-12-11T12:00:00Z",
             metadata_kind="projected", projected_at="2026-12-11T12:03:00Z",
+            album_art="https://example.test/song.png",
         )
         with patch.object(proxy.urllib.request, "urlopen", return_value=response):
             proxy.recognized_track = proxy.listener_track()
-        self.assertEqual(proxy.recognized_track, ("Other Artist", "Song", "projected"))
+        self.assertEqual(
+            proxy.recognized_track,
+            (
+                "Other Artist",
+                "Song",
+                "https://example.test/song.png",
+                "projected",
+            ),
+        )
         self.assertIn("StreamTitle='Other Artist - Song';", self.icy_text())
 
     def test_projected_title_requires_a_timestamp_and_unknown_track_is_hidden(self):

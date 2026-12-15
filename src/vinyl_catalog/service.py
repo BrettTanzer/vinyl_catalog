@@ -5,6 +5,7 @@ from datetime import datetime
 import math
 import re
 import sqlite3
+import unicodedata
 from typing import Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from .database import (
@@ -1909,6 +1910,52 @@ class CatalogService:
 
     def clear_playback_copy(self) -> None:
         self.connection.execute("DELETE FROM playback_selection WHERE singleton = 1")
+
+    def match_recognition(self, artist: str, title: str) -> Dict[str, object]:
+        def normalized(value: object) -> str:
+            if not isinstance(value, str):
+                return ""
+            return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+        artist_key = normalized(artist)
+        title_key = normalized(title)
+        matches = []
+        for item in self.list_collection():
+            record = self.get_catalog_record(item["vinyl_id"])
+            album = record["album"]
+            artist_keys = {
+                normalized(link.get("credited_name"))
+                for link in album.get("artists", [])
+                if isinstance(link, dict)
+            }
+            artist_record = album.get("artists", [])
+            for link in artist_record:
+                if isinstance(link, dict) and isinstance(link.get("artist"), dict):
+                    artist_keys.add(normalized(link["artist"].get("canonical_name")))
+            artist_keys.discard("")
+            if artist_key not in artist_keys:
+                continue
+            if any(
+                normalized(track.get("title")) == title_key
+                for disc in record.get("discs", [])
+                for side in disc.get("sides", [])
+                for track in side.get("tracks", [])
+                if isinstance(track, dict)
+            ):
+                matches.append(record)
+        if len(matches) == 1:
+            return {
+                "status": "exact",
+                "record": matches[0],
+                "matching_vinyl_ids": [matches[0]["copy"]["vinyl_id"]],
+            }
+        if matches:
+            return {
+                "status": "ambiguous",
+                "record": None,
+                "matching_vinyl_ids": [item["copy"]["vinyl_id"] for item in matches],
+            }
+        return {"status": "unresolved", "record": None, "matching_vinyl_ids": []}
 
     def _identifiers_for(self, entity_type: str, entity_id: str):
         rows = self.connection.execute(

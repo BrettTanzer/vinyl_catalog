@@ -39,10 +39,6 @@ ARTWORK_ENTITY = options.get(
     "artwork_entity",
     "input_text.turntable_artwork",
 )
-CATALOG_BASE_URL = options.get(
-    "catalog_base_url",
-    "http://192.168.4.37:8099",
-).rstrip("/")
 STATUS_ARTWORK_BASE_URL = options.get("status_artwork_base_url", "").rstrip("/")
 if STATUS_ARTWORK_BASE_URL:
     parsed_base = urlsplit(STATUS_ARTWORK_BASE_URL)
@@ -52,7 +48,6 @@ if STATUS_ARTWORK_BASE_URL:
         raise ValueError("status_artwork_base_url must be an HTTP(S) origin without credentials")
 
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
-catalog_playback_metadata = None
 
 
 def get_state(entity_id, fallback=""):
@@ -92,10 +87,6 @@ def current_metadata():
     artist = get_state(ARTIST_ENTITY, "Turntable")
     album = get_state(ALBUM_ENTITY, "Now Playing")
     artwork = get_state(ARTWORK_ENTITY, "")
-    if catalog_playback_metadata is not None:
-        artist = catalog_playback_metadata["artist"]
-        album = catalog_playback_metadata["album"]
-        artwork = catalog_playback_metadata["artwork"]
 
     metadata = {
         "title": album,
@@ -132,70 +123,6 @@ def current_metadata():
                 "artwork": "",
             })
     return metadata
-
-
-def catalog_selection():
-    request = urllib.request.Request(
-        f"{CATALOG_BASE_URL}/api/playback/selection",
-        headers={"Accept": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=5) as response:
-        payload = json.load(response)
-    if not isinstance(payload, dict) or "record" not in payload:
-        raise ValueError("Catalog playback selection response is invalid")
-    record = payload["record"]
-    if record is None:
-        return None
-    album = record.get("album") if isinstance(record, dict) else None
-    if not isinstance(album, dict):
-        raise ValueError("Catalog playback selection album is invalid")
-    title = album.get("title")
-    if not isinstance(title, str) or not title.strip():
-        raise ValueError("Catalog playback selection album title is missing")
-    artists = album.get("artists")
-    artist = None
-    if isinstance(artists, list):
-        for link in artists:
-            if not isinstance(link, dict):
-                continue
-            artist = link.get("credited_name")
-            if not artist and isinstance(link.get("artist"), dict):
-                artist = link["artist"].get("canonical_name")
-            if isinstance(artist, str) and artist.strip():
-                break
-    images = album.get("images")
-    artwork = ""
-    if isinstance(images, list):
-        for image in images:
-            if (
-                isinstance(image, dict)
-                and image.get("is_primary")
-                and isinstance(image.get("external_url"), str)
-            ):
-                artwork = image["external_url"]
-                break
-    return {
-        "artist": artist.strip() if isinstance(artist, str) else "Turntable",
-        "album": title.strip(),
-        "artwork": artwork,
-    }
-
-
-def poll_catalog(stop):
-    global catalog_playback_metadata
-    last_error = None
-    while not stop.is_set():
-        try:
-            catalog_playback_metadata = catalog_selection()
-            if last_error is not None:
-                print("Catalog playback connection recovered", flush=True)
-            last_error = None
-        except (OSError, ValueError, TypeError) as error:
-            message = str(error)
-            if message != last_error:
-                print(f"Catalog playback metadata unavailable: {message}", flush=True)
-            last_error = message
-        stop.wait(LISTENER_POLL_SECONDS)
 
 
 def listener_track():
@@ -256,8 +183,8 @@ def listener_track():
         projected_timestamp = datetime.fromisoformat(projected_at.replace("Z", "+00:00"))
         if projected_timestamp.utcoffset() is None:
             raise ValueError("Listener projection timestamp has no timezone")
-        return artist.strip(), title.strip(), "projected"
-    return artist.strip(), title.strip()
+        return artist.strip(), title.strip(), attributes.get("album_art"), "projected"
+    return artist.strip(), title.strip(), attributes.get("album_art"), "recognized"
 
 
 def poll_listener(stop):
@@ -283,6 +210,7 @@ def icy_block():
     global last_icy_artwork, last_icy_title, icy_artwork_marker
     metadata = current_metadata()
     track = recognized_track
+    artwork = safe_metadata(metadata["artwork"])
     if track is None or metadata.get("source_state") in (
         "listening", "paused", "runout", "off", "unavailable",
     ):
@@ -291,7 +219,8 @@ def icy_block():
     else:
         artist = safe_metadata(track[0])
         title = safe_metadata(track[1])
-    artwork = safe_metadata(metadata["artwork"])
+        if len(track) > 2 and isinstance(track[2], str):
+            artwork = safe_metadata(track[2])
     visible_title = f"{artist} - {title}"
     if (
         last_icy_artwork is not None
@@ -807,7 +736,6 @@ class TurntableHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=poll_listener, args=(threading.Event(),), daemon=True).start()
-    threading.Thread(target=poll_catalog, args=(threading.Event(),), daemon=True).start()
     server = ThreadingHTTPServer(
         ("0.0.0.0", 8080),
         TurntableHandler,
@@ -821,6 +749,5 @@ if __name__ == "__main__":
     print(f"Artist helper: {ARTIST_ENTITY}", flush=True)
     print(f"Album helper: {ALBUM_ENTITY}", flush=True)
     print(f"Artwork helper: {ARTWORK_ENTITY}", flush=True)
-    print(f"Catalog: {CATALOG_BASE_URL}", flush=True)
 
     server.serve_forever()

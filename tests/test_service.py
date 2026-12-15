@@ -55,6 +55,7 @@ class CatalogServiceTests(unittest.TestCase):
         self.service.add_identifier(
             "track", track["track_id"], "isrc", "USAAA0000001", "label"
         )
+
         self.service.create_audio_reference(
             track["track_id"],
             copy_id=copy["copy_id"],
@@ -86,6 +87,19 @@ class CatalogServiceTests(unittest.TestCase):
         self.assertEqual(
             self.service.get_copy_by_vinyl_id("VINYL-0001")["copy_id"],
             copy["copy_id"],
+        )
+
+    def test_recognition_resolves_unique_copy_without_playback_selection(self):
+        _, _, _, copy, _, _, _ = self._catalog_tree()
+
+        exact = self.service.match_recognition("The Example Band", "First Track")
+
+        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+        self.assertEqual(exact["matching_vinyl_ids"], [copy["vinyl_id"]])
+        self.assertEqual(
+            self.service.match_recognition("The Example Band", "Missing Track")["status"],
+            "unresolved",
         )
 
     def test_catalog_duration_source_is_validated_and_cleared_on_value_change(self):

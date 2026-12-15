@@ -433,6 +433,17 @@ class PlaybackSelectionResponse(ResponseModel):
     record: Optional[CatalogRecordResponse]
 
 
+class RecognitionMatchRequest(RequestModel):
+    artist: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+
+
+class RecognitionMatchResponse(ResponseModel):
+    status: Literal["exact", "ambiguous", "unresolved"]
+    record: Optional[CatalogRecordResponse]
+    matching_vinyl_ids: list[str] = Field(default_factory=list)
+
+
 class CollectionItemResponse(ResponseModel):
     copy_id: str
     vinyl_id: str
@@ -1214,6 +1225,15 @@ def create_app(
     def clear_playback_selection(service: CatalogService = service_dep):
         service.clear_playback_copy()
         return {"record": None}
+
+    @router.post(
+        "/playback/recognition-match",
+        response_model=RecognitionMatchResponse,
+    )
+    def match_playback_recognition(
+        body: RecognitionMatchRequest, service: CatalogService = service_dep
+    ):
+        return service.match_recognition(body.artist, body.title)
 
     @router.post(
         "/artists",
