@@ -25,6 +25,9 @@ class TurntableMetadataTests(unittest.TestCase):
     def setUp(self):
         proxy.recognized_track = None
         proxy.listener_source_state = None
+        proxy.last_icy_artwork = None
+        proxy.last_icy_title = None
+        proxy.icy_artwork_marker = ""
         self.addCleanup(setattr, proxy, "recognized_track", None)
         self.addCleanup(setattr, proxy, "listener_source_state", None)
         self.metadata = {
@@ -68,6 +71,21 @@ class TurntableMetadataTests(unittest.TestCase):
             "StreamUrl='https://example.test/cover.png';",
         )
         self.assertEqual(self.metadata["album"], "Selected Album")
+
+    def test_artwork_only_change_forces_one_invisible_title_refresh(self):
+        first = self.icy_text()
+        self.metadata["artwork"] = "https://example.test/new-cover.png"
+        changed = self.icy_text()
+        stable = self.icy_text()
+
+        self.assertNotEqual(first, changed)
+        self.assertEqual(
+            "StreamTitle='Selected Artist - Selected Album\u200b';"
+            "StreamUrl='https://example.test/new-cover.png';",
+            changed,
+        )
+        self.assertEqual(changed, stable)
+        self.assertIn("StreamUrl='https://example.test/new-cover.png';", changed)
 
     def test_projected_title_is_displayed_without_a_qualifier(self):
         response = state_response(

@@ -14,6 +14,9 @@ LISTENER_TITLE_ENTITY = "sensor.vinyl_listener_vinyl_title"
 LISTENER_POLL_SECONDS = 5
 recognized_track = None
 listener_source_state = None
+last_icy_artwork = None
+last_icy_title = None
+icy_artwork_marker = ""
 ARTWORK_FILES = {
     "/artwork/listening.png": Path("/media/listening-record-white.png"),
     "/artwork/paused.png": Path("/media/paused-record-white.png"),
@@ -204,6 +207,7 @@ def poll_listener(stop):
 
 
 def icy_block():
+    global last_icy_artwork, last_icy_title, icy_artwork_marker
     metadata = current_metadata()
     track = recognized_track
     if track is None or metadata.get("source_state") in (
@@ -215,8 +219,19 @@ def icy_block():
         artist = safe_metadata(track[0])
         title = safe_metadata(track[1])
     artwork = safe_metadata(metadata["artwork"])
+    visible_title = f"{artist} - {title}"
+    if (
+        last_icy_artwork is not None
+        and artwork != last_icy_artwork
+        and visible_title == last_icy_title
+    ):
+        icy_artwork_marker = "" if icy_artwork_marker else "\u200b"
+    elif visible_title != last_icy_title:
+        icy_artwork_marker = ""
+    last_icy_artwork = artwork
+    last_icy_title = visible_title
 
-    text = f"StreamTitle='{artist} - {title}';"
+    text = f"StreamTitle='{visible_title}{icy_artwork_marker}';"
     if artwork:
         text += f"StreamUrl='{artwork}';"
     payload = text.encode("utf-8")
