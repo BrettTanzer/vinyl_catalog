@@ -102,6 +102,21 @@ class CatalogServiceTests(unittest.TestCase):
             "unresolved",
         )
 
+    def test_recognition_accepts_provider_session_qualifier_for_album_match(self):
+        artist, _, _, copy, disc, _, _ = self._catalog_tree()
+        second_side = self.service.create_side(disc["disc_id"], "B")
+        friends_one = self.service.create_track(second_side["side_id"], "Friends")
+        self.service.assign_artist_to_track(
+            friends_one["track_id"], artist["artist_id"], role="primary"
+        )
+
+        exact = self.service.match_recognition(
+            "The Example Band", "Friends (Session 1)"
+        )
+
+        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+
     def test_catalog_duration_source_is_validated_and_cleared_on_value_change(self):
         _, _, _, _, _, side, track = self._catalog_tree()
         stored = self.service.update_track(

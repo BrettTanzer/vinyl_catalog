@@ -1919,6 +1919,13 @@ class CatalogService:
 
         artist_key = normalized(artist)
         title_key = normalized(title)
+        session_title = re.fullmatch(
+            r"(?P<base>.+?)\s+\(session\s+(?P<number>[1-9][0-9]*)\)",
+            title_key,
+        )
+        title_keys = {title_key}
+        if session_title:
+            title_keys.add(session_title.group("base").strip())
         matches = []
         for item in self.list_collection():
             record = self.get_catalog_record(item["vinyl_id"])
@@ -1936,7 +1943,7 @@ class CatalogService:
             if artist_key not in artist_keys:
                 continue
             if any(
-                normalized(track.get("title")) == title_key
+                normalized(track.get("title")) in title_keys
                 for disc in record.get("discs", [])
                 for side in disc.get("sides", [])
                 for track in side.get("tracks", [])

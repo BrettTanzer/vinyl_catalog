@@ -6,7 +6,7 @@ Goal: turntable audio (A2D2 stream) plays through HomePods; the system detects v
 
 Repos (local, under C:\Users\brettt\OneDrive\GitHub\):
 - vinyl_catalog: GitHub BrettTanzer/vinyl_catalog. `main` is the pushed consolidated Catalog/HA packaging/metadata-wrapper source; proxy 1.3.4 deployed as Moxy Turntable Metadata.
-- vinyl_listener: fork BrettTanzer/vinyl_listener. `main` is the pushed consolidated source; Listener 1.7.2 deployed. Repository debug and experimental defaults are off; existing HA options were preserved.
+- vinyl_listener: fork BrettTanzer/vinyl_listener. `main` is the pushed consolidated source; Listener 1.7.4 deployed. Repository debug and experimental defaults are off; existing HA options were preserved.
 - Superseded local/origin branch tips and pre-consolidation main are preserved under `archive/2026-12-12/` tags in each repository. These archive tags are not deployment instructions.
 
 ## Decisions (locked 2026-12-02; timing decisions revised 2026-12-12)
@@ -78,8 +78,8 @@ Details: docs/NEXT_STEPS_album_first.md
 - Local gap fixes and supplied artwork status are unchanged: Catalog `0d7d5b3` and Listener `9d36ae5` are not pushed/deployed; the original image remains in HA media, not Git. Full suites pass 90/80. This handoff is documentation only, committed locally without a push.
 
 ## Phase 3: Connect Listener and Catalog
-- [ ] 3.1 Catalog exposes "active album/copy" and its expected timings (local API) to the Listener
-- [ ] 3.2 Listener projects track changes from Catalog timing after audio-led position identification; runout remains audio-led
+- [x] 3.1 Catalog exposes recognition-driven album/copy resolution and expected timings to the Listener through a read-only local API
+- [x] 3.2 Listener identifies audio, resolves the owned Copy, and projects track changes from Catalog timing; live Piano Man -> You're My Home transition verified without manual selection
 - [ ] 3.3 Listener track IDs matched against the album tracklist; play evidence eliminates mismatching editions
 - [ ] 3.4 Optional: validate and record per-Copy measured timings without making boundary detection the primary transition mechanism
 - [ ] 3.5 Identity fusion basics: Selected / Active / Queued album; surface conflicts instead of silently replacing
@@ -123,6 +123,7 @@ Details: [archived README](https://github.com/BrettTanzer/vinyl_catalog/blob/b72
 - **One Catalog across multiple HA Greens:** Brett wants one shared Catalog across all physical home locations, excluding On Loan. A possible approach is a single authoritative Catalog accessed over an encrypted private network, with separate playback selections per home. The current local-only connection and singleton selection do not implement this; do not share the SQLite file directly between hosts.
 
 ## Session log
+- 2026-12-14 Recognition-driven playback live verification: Deployed Catalog 0.3.2, metadata 1.3.7 and Listener 1.7.4. With the Catalog selection empty, a mid-song needle drop recognized Bette Midler's *The Divine Miss M*, while *Piano Man* first resolved to VINYL-0003 and projected "You're My Home" at 21:00:17. The Bette recognition exposed two follow-ups: Shazam's `Friends (Session 1)` did not match Catalog's duplicate bare `Friends` titles, and a recognition-triggered Copy change cleared the freshly recognized title. Catalog 0.3.3 and Listener 1.7.5 are prepared to normalize only the Session qualifier for album-level matching and adopt the resolved Copy before projection; 120 Catalog/proxy and 95 Listener tests pass. Next: deploy the two fixes, then retest Bette and verify owned artwork plus title retention.
 - 2026-12-14 Recognition-to-player metadata wiring: Corrected the live model to start with needle-down/song detection. Catalog 0.3.2 provides a read-only recognition match from artist/title to the exact owned Copy, enabling the timings/projection path without manual selection. The Listener resolves that Copy immediately after recognition, while the player receives the recognized/projected artist, title and artwork. Ambiguous/unresolved matches remain valid; recognition still updates the player, but Catalog timing projection does not claim certainty.
 - 2026-12-14 Metadata propagation fix: Identified that Music Assistant/HomeView ignores a changed ICY `StreamUrl` when `StreamTitle` is byte-identical, and that the proxy incorrectly discarded valid recognized tracks after 30 seconds because retained source-state timestamps are transition times rather than heartbeats. Prepared metadata proxy 1.3.5 to toggle one invisible title marker only when artwork changes and to retain past source-state timestamps while still rejecting future timestamps. Existing title/state artwork behavior remains unchanged; focused and full suites cover both regressions.
 - 2026-12-14 Direct Catalog LAN entry deployed: Moxy Vinyl Catalog 0.3.1 retains HA ingress and also serves the unauthenticated Catalog directly at **http://192.168.4.37:8099**. Production returned HTTP 200 and `Cache-Control: no-store, no-cache, must-revalidate`, and the browser opened the Catalog without a Home Assistant login. HA Green already owns port 80, so it remains unchanged. Brett chose the reserved-IP URL to avoid making all devices depend on a new local DNS service; the port is for the private home network and must not be exposed through router port forwarding.
