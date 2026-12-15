@@ -228,7 +228,7 @@ class TurntableMetadataTests(unittest.TestCase):
         self.assertIn(self.metadata["artwork"], text)
         self.assertNotIn("/artwork/listening.png", text)
 
-    def test_fresh_source_state_survives_unknown_title_but_stale_state_is_rejected(self):
+    def test_source_state_survives_unknown_title_and_past_retained_timestamps(self):
         now = datetime.now(timezone.utc)
         for age in (0, 31, -10):
             response = state_response(
@@ -237,11 +237,11 @@ class TurntableMetadataTests(unittest.TestCase):
             )
             with self.subTest(age=age), \
                     patch.object(proxy.urllib.request, "urlopen", return_value=response):
-                if age == 0:
+                if age >= 0:
                     self.assertIsNone(proxy.listener_track())
                     self.assertEqual(proxy.listener_source_state, "quiet")
                 else:
-                    with self.assertRaisesRegex(ValueError, "stale or in the future"):
+                    with self.assertRaisesRegex(ValueError, "in the future"):
                         proxy.listener_track()
                     self.assertEqual(proxy.listener_source_state, "unavailable")
 

@@ -149,9 +149,9 @@ def listener_track():
         if updated.utcoffset() is None:
             raise ValueError("Listener source timestamp has no timezone")
         age = (datetime.now(timezone.utc) - updated).total_seconds()
-        if age < -5 or age > 30:
+        if age < -5:
             listener_source_state = "unavailable"
-            raise ValueError("Listener source timestamp is stale or in the future")
+            raise ValueError("Listener source timestamp is in the future")
         listener_source_state = source_state
     state = result.get("state")
     if not isinstance(state, str):
