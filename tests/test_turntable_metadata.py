@@ -25,6 +25,7 @@ class TurntableMetadataTests(unittest.TestCase):
     def setUp(self):
         proxy.recognized_track = None
         proxy.listener_source_state = None
+        proxy.catalog_playback_metadata = None
         proxy.last_icy_artwork = None
         proxy.last_icy_title = None
         proxy.icy_artwork_marker = ""
@@ -71,6 +72,56 @@ class TurntableMetadataTests(unittest.TestCase):
             "StreamUrl='https://example.test/cover.png';",
         )
         self.assertEqual(self.metadata["album"], "Selected Album")
+
+    def test_catalog_selection_overrides_stale_helpers(self):
+        proxy.catalog_playback_metadata = {
+            "artist": "Billy Joel",
+            "album": "Piano Man",
+            "artwork": "https://example.test/piano-man.png",
+        }
+        with patch.object(proxy, "get_state", side_effect=[
+            "Bette Midler",
+            "The Divine Miss M",
+            "https://example.test/old-cover.png",
+            "off",
+        ]):
+            metadata = proxy.current_metadata()
+        self.assertEqual(metadata["artist"], "Billy Joel")
+        self.assertEqual(metadata["album"], "Piano Man")
+        self.assertEqual(metadata["title"], "Piano Man")
+        self.assertEqual(metadata["artwork"], "https://example.test/piano-man.png")
+
+    def test_catalog_selection_maps_primary_cover_and_artist(self):
+        payload = {
+            "record": {
+                "album": {
+                    "title": "Piano Man",
+                    "artists": [
+                        {
+                            "credited_name": "Billy Joel",
+                            "artist": {"canonical_name": "Billy Joel"},
+                        }
+                    ],
+                    "images": [
+                        {"is_primary": False, "external_url": "https://example.test/back.png"},
+                        {"is_primary": True, "external_url": "https://example.test/front.png"},
+                    ],
+                }
+            }
+        }
+        with patch.object(
+            proxy.urllib.request,
+            "urlopen",
+            return_value=io.BytesIO(json.dumps(payload).encode()),
+        ):
+            self.assertEqual(
+                proxy.catalog_selection(),
+                {
+                    "artist": "Billy Joel",
+                    "album": "Piano Man",
+                    "artwork": "https://example.test/front.png",
+                },
+            )
 
     def test_artwork_only_change_forces_one_invisible_title_refresh(self):
         first = self.icy_text()
