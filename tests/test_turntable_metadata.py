@@ -229,6 +229,26 @@ class TurntableMetadataTests(unittest.TestCase):
                 self.assertIn(f"http://ha.test:8002/artwork/{cover}.png", text)
                 self.assertNotIn("Old Song", text)
 
+    def test_music_without_a_fresh_recognition_uses_listening_state(self):
+        proxy.recognized_track = None
+        proxy.listener_source_state = "music"
+
+        def get_state(entity, fallback=""):
+            if entity == "input_boolean.turntable_pause":
+                return "off"
+            return fallback
+
+        with patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"), \
+                patch.object(proxy, "get_state", side_effect=get_state):
+            metadata = proxy.current_metadata()
+            text = proxy.icy_block()[1:].rstrip(b"\0").decode()
+
+        self.assertEqual(metadata["source_state"], "listening")
+        self.assertIn("StreamTitle='Turntable - Listening';", text)
+        self.assertIn("http://ha.test:8002/artwork/listening.png", text)
+        self.assertNotIn("Selected Artist", text)
+        self.assertNotIn("Selected Album", text)
+
     def test_quiet_gap_keeps_track_and_runout_uses_source_cover(self):
         proxy.recognized_track = ("Artist", "Song")
         def get_state(entity, fallback=""):

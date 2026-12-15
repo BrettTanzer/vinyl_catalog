@@ -99,6 +99,8 @@ def current_metadata():
         state = "paused" if pause == "on" else listener_source_state
         if pause not in ("on", "off"):
             state = "unavailable"
+        if state == "music" and recognized_track is None:
+            state = "listening"
         metadata["source_state"] = state
         if state in ("listening", "paused", "runout"):
             cover = {
