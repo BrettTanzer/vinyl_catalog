@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .database import database_connection, open_database
@@ -1979,7 +1980,8 @@ def create_app(
                 "Choose a photo that Safari can open as a JPEG.",
             )
         try:
-            return photo_matches(
+            return await run_in_threadpool(
+                photo_matches,
                 vision_provider(),
                 discogs_provider(),
                 image,

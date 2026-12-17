@@ -2,10 +2,11 @@ import unittest
 import tempfile
 import json
 import logging
+import threading
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -279,6 +280,47 @@ class SleeveScanTests(unittest.TestCase):
             )
             self.assertEqual(too_large.status_code, 413)
         vision.analyze.assert_not_called()
+
+    def test_slow_photo_provider_does_not_block_health_requests(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        client = TestClient(
+            create_app(
+                Path(directory.name) / "catalog.db",
+                discogs_client=self._discogs(),
+                vision_client=Mock(configured=False),
+            )
+        )
+        provider_started = threading.Event()
+        release_provider = threading.Event()
+        response = []
+
+        def slow_photo(*_args):
+            provider_started.set()
+            release_provider.wait(3)
+            return {"matches": [], "explanation": {}}
+
+        with client, patch(
+            "vinyl_catalog.api.photo_matches", side_effect=slow_photo
+        ):
+            thread = threading.Thread(
+                target=lambda: response.append(
+                    client.post(
+                        "/api/cataloging/sleevescan/photo",
+                        content=b"\xff\xd8\xffphoto",
+                        headers={"Content-Type": "image/jpeg"},
+                    )
+                )
+            )
+            thread.start()
+            self.assertTrue(provider_started.wait(1))
+            health = client.get("/api/health")
+            release_provider.set()
+            thread.join(3)
+
+        self.assertEqual(health.status_code, 200)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(response[0].status_code, 200)
 
     def test_gemini_fallback_requests_structured_grounded_album_clues(self):
         captured = {}
