@@ -117,6 +117,41 @@ class CatalogServiceTests(unittest.TestCase):
         self.assertEqual(exact["status"], "exact")
         self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
 
+    def test_recognition_accepts_article_and_provider_mix_qualifier(self):
+        artist, album, _, copy, disc, side, _ = self._catalog_tree()
+        self.service.update_artist(artist["artist_id"], canonical_name="Sugarhill Gang")
+        self.service.update_album(album["album_id"], title="Rapper's Delight")
+        self.service.create_track(
+            side["side_id"], "Rapper's Delight (Long Version)"
+        )
+
+        exact = self.service.match_recognition(
+            "The Sugarhill Gang", "Rapper's Delight (4SM Mix)"
+        )
+
+        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+
+    def test_recognition_returns_best_supported_copy_as_probable(self):
+        artist, _, _, copy, _, _, _ = self._catalog_tree()
+        album = self.service.create_album("Alternate Album")
+        self.service.assign_artist_to_album(
+            album["album_id"], artist["artist_id"], role="primary",
+            credited_name="Example Band",
+        )
+        release = self.service.create_release(album["album_id"], "Alternate pressing")
+        self.service.create_copy(release["release_id"])
+        disc = self.service.create_disc(release["release_id"])
+        side = self.service.create_side(disc["disc_id"], "A")
+        self.service.create_track(side["side_id"], "First Track (Live)")
+
+        match = self.service.match_recognition(
+            "The Example Band", "First Track"
+        )
+
+        self.assertEqual(match["status"], "probable")
+        self.assertEqual(match["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+
     def test_recognition_prefers_isrc_over_provider_title_text(self):
         _, _, _, copy, _, _, track = self._catalog_tree()
         self.service.add_identifier(

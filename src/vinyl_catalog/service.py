@@ -1927,6 +1927,9 @@ class CatalogService:
         artist_key = normalized(artist)
         title_key = normalized(title)
         isrc_key = normalized_isrc(isrc)
+        artist_keys_for_provider = {artist_key}
+        if artist_key.startswith("the "):
+            artist_keys_for_provider.add(artist_key[4:].strip())
         session_title = re.fullmatch(
             r"(?P<base>.+?)\s+\(session\s+(?P<number>[1-9][0-9]*)\)",
             title_key,
@@ -1934,6 +1937,9 @@ class CatalogService:
         title_keys = {title_key}
         if session_title:
             title_keys.add(session_title.group("base").strip())
+        qualified_title = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", title_key)
+        if qualified_title:
+            title_keys.add(qualified_title.group("base").strip())
         matches = []
         for item in self.list_collection():
             record = self.get_catalog_record(item["vinyl_id"])
@@ -1948,6 +1954,10 @@ class CatalogService:
                 if isinstance(link, dict) and isinstance(link.get("artist"), dict):
                     artist_keys.add(normalized(link["artist"].get("canonical_name")))
             artist_keys.discard("")
+            comparable_artist_keys = set(artist_keys)
+            comparable_artist_keys.update(
+                key[4:].strip() for key in artist_keys if key.startswith("the ")
+            )
             matching_isrc = isrc_key and any(
                 identifier.get("identifier_type") == "isrc"
                 and normalized_isrc(identifier.get("value")) == isrc_key
@@ -1957,29 +1967,65 @@ class CatalogService:
                 for identifier in track.get("identifiers", [])
                 if isinstance(identifier, dict)
             )
-            if not matching_isrc and artist_key not in artist_keys:
+            artist_score = 10 if artist_key in artist_keys else 5
+            if not matching_isrc and artist_score == 5 and not (
+                artist_keys_for_provider.intersection(comparable_artist_keys)
+            ):
                 continue
-            if matching_isrc or any(
-                normalized(track.get("title")) in title_keys
+            matching_track_titles = [
+                track.get("title")
                 for disc in record.get("discs", [])
                 for side in disc.get("sides", [])
                 for track in side.get("tracks", [])
                 if isinstance(track, dict)
-            ):
-                matches.append(record)
+            ]
+            direct_title_match = title_key in {
+                normalized(value) for value in matching_track_titles
+            }
+            normalized_title_match = any(
+                self._recognition_title_keys(value).intersection(title_keys)
+                for value in matching_track_titles
+            )
+            if matching_isrc:
+                matches.append((1000, record))
+            elif normalized_title_match:
+                matches.append((artist_score + (10 if direct_title_match else 5), record))
         if len(matches) == 1:
             return {
                 "status": "exact",
-                "record": matches[0],
-                "matching_vinyl_ids": [matches[0]["copy"]["vinyl_id"]],
+                "record": matches[0][1],
+                "matching_vinyl_ids": [matches[0][1]["copy"]["vinyl_id"]],
             }
         if matches:
+            best_score = max(score for score, _record in matches)
+            best = [record for score, record in matches if score == best_score]
+            if len(best) == 1:
+                return {
+                    "status": "probable",
+                    "record": best[0],
+                    "matching_vinyl_ids": [best[0]["copy"]["vinyl_id"]],
+                }
             return {
                 "status": "ambiguous",
                 "record": None,
-                "matching_vinyl_ids": [item["copy"]["vinyl_id"] for item in matches],
+                "matching_vinyl_ids": [
+                    record["copy"]["vinyl_id"] for _score, record in matches
+                ],
             }
         return {"status": "unresolved", "record": None, "matching_vinyl_ids": []}
+
+    @staticmethod
+    def _recognition_title_keys(value: object) -> set[str]:
+        if not isinstance(value, str):
+            return set()
+        normalized_value = " ".join(
+            unicodedata.normalize("NFKC", value).casefold().split()
+        )
+        keys = {normalized_value}
+        qualified = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", normalized_value)
+        if qualified:
+            keys.add(qualified.group("base").strip())
+        return keys
 
     def _identifiers_for(self, entity_type: str, entity_id: str):
         rows = self.connection.execute(

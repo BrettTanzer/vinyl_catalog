@@ -441,7 +441,7 @@ class RecognitionMatchRequest(RequestModel):
 
 
 class RecognitionMatchResponse(ResponseModel):
-    status: Literal["exact", "ambiguous", "unresolved"]
+    status: Literal["exact", "probable", "ambiguous", "unresolved"]
     record: Optional[CatalogRecordResponse]
     matching_vinyl_ids: list[str] = Field(default_factory=list)
 
