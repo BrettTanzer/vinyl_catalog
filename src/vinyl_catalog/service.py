@@ -2131,10 +2131,16 @@ class CatalogService:
                 album.album_id,
                 album.title AS album_title,
                 (
-                    SELECT image.external_url
+                    SELECT COALESCE(
+                        image.external_url,
+                        '/api/images/' || image.image_id || '/content'
+                    )
                     FROM image
                     WHERE image.album_id = album.album_id
-                      AND image.external_url IS NOT NULL
+                      AND (
+                          image.external_url IS NOT NULL
+                          OR image.local_file_ref IS NOT NULL
+                      )
                     ORDER BY image.is_primary DESC, image.image_id
                     LIMIT 1
                 ) AS cover_art_url

@@ -504,6 +504,46 @@ class CatalogAPITests(unittest.TestCase):
             (Path(self.temporary_directory.name) / "images").exists()
         )
 
+    def test_album_image_upload_is_persistent_and_served(self):
+        album, release = self._create_album_release()
+        self._create_copy(release["release_id"])
+        png = (
+            b"\x89PNG\r\n\x1a\n"
+            b"\x00\x00\x00\x0dIHDR"
+            b"\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00"
+        )
+
+        uploaded = self.client.post(
+            f"/api/albums/{album['album_id']}/images/upload?is_primary=true",
+            content=png,
+            headers={"content-type": "image/png"},
+        )
+
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        image = uploaded.json()
+        self.assertTrue(image["is_primary"])
+        self.assertTrue(image["local_file_ref"].startswith("images/"))
+        self.assertTrue(
+            (Path(self.temporary_directory.name) / image["local_file_ref"]).is_file()
+        )
+        content = self.client.get(f"/api/images/{image['image_id']}/content")
+        self.assertEqual(content.status_code, 200, content.text)
+        self.assertEqual(content.headers["content-type"], "image/png")
+        self.assertEqual(content.content, png)
+        collection = self.client.get("/api/collection").json()
+        self.assertEqual(
+            collection[0]["cover_art_url"],
+            f"/api/images/{image['image_id']}/content",
+        )
+
+        invalid = self.client.post(
+            f"/api/albums/{album['album_id']}/images/upload",
+            content=b"not-an-image",
+            headers={"content-type": "image/png"},
+        )
+        self.assertEqual(invalid.status_code, 415)
+
     def test_search_supports_vinyl_album_artist_and_identifier(self):
         artist = self.client.post(
             "/api/artists", json={"canonical_name": "Search Artist", "artist_type": "person"}

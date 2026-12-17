@@ -25,6 +25,25 @@ const state = {
   loading: false,
 };
 
+const COLLECTION_SORT_KEY = "vinyl-catalog.collection-sort";
+
+export function sortCollectionItems(items, sort) {
+  const primary = sort.startsWith("artist_") ? "artist_names" : "album_title";
+  const secondary = primary === "artist_names" ? "album_title" : "artist_names";
+  const direction = sort.endsWith("_desc") ? -1 : 1;
+  const compareText = (left, right) => String(left || "").localeCompare(
+    String(right || ""),
+    undefined,
+    { sensitivity: "base", numeric: true },
+  );
+  return [...items].sort((left, right) => {
+    const primaryResult = compareText(left[primary], right[primary]) * direction;
+    return primaryResult
+      || compareText(left[secondary], right[secondary])
+      || compareText(left.vinyl_id, right.vinyl_id);
+  });
+}
+
 export function normalizeDiscogsReleaseId(value) {
   if (typeof value === "number" && Number.isInteger(value) && value > 0) {
     return value;
@@ -113,6 +132,17 @@ function safeExternalUrl(value) {
   } catch (_error) {
     return null;
   }
+}
+
+function catalogImageUrl(image) {
+  const externalUrl = safeExternalUrl(image?.external_url);
+  if (externalUrl) return externalUrl;
+  if (image?.image_id && image?.local_file_ref) {
+    return safeExternalUrl(
+      `/api/images/${encodeURIComponent(image.image_id)}/content`,
+    );
+  }
+  return null;
 }
 
 async function apiRequest(path, options = {}, timeoutMs = 20000) {
@@ -724,10 +754,11 @@ function renderCollection() {
   const locationId = document.querySelector("#collection-location-filter").value;
   const pressingStatus = document.querySelector("#collection-pressing-filter").value;
   const reviewFilter = document.querySelector("#collection-review-filter").value;
+  const sort = document.querySelector("#collection-sort").value;
   const results = document.querySelector("#collection-results");
   results.replaceChildren();
 
-  const matches = state.collection.filter((item) => {
+  const matches = sortCollectionItems(state.collection.filter((item) => {
     const searchable = [
       item.album_title,
       item.artist_names,
@@ -739,7 +770,7 @@ function renderCollection() {
       && (!locationId || item.location_id === locationId)
       && (!pressingStatus || item.pressing_status === pressingStatus)
       && (!reviewFilter || String(Boolean(item.needs_review)) === reviewFilter);
-  });
+  }), sort);
 
   const count = document.querySelector("#collection-count");
   count.textContent = `${matches.length} of ${state.collection.length} ${state.collection.length === 1 ? "copy" : "copies"}`;
@@ -964,7 +995,7 @@ function renderComplete(record) {
 
   const images = record.album?.images || [];
   const primaryImage = images.find((image) => image.is_primary) || images[0];
-  const imageUrl = safeExternalUrl(primaryImage?.external_url);
+  const imageUrl = catalogImageUrl(primaryImage);
   if (imageUrl) {
     const image = document.createElement("img");
     image.src = imageUrl;
@@ -1050,6 +1081,116 @@ async function fillMissingDurations(record, button, statusElement) {
   }
 }
 
+function renderCoverPicker(record, container) {
+  const seen = new Set();
+  const uniqueImages = (record.album?.images || []).filter((image) => {
+    const url = image.external_url || image.local_file_ref;
+    if (!url || seen.has(url)) return false;
+    seen.add(url);
+    return Boolean(catalogImageUrl(image));
+  });
+  const images = [
+    ...uniqueImages.filter((image) => image.external_url).slice(0, 10),
+    ...uniqueImages.filter((image) => !image.external_url),
+  ];
+
+  const section = document.createElement("section");
+  section.className = "record-section cover-picker";
+  safeText(section, "h3", "Cover art");
+  safeText(
+    section,
+    "p",
+    "Choose the primary cover from up to 10 provider images, or add your own JPEG or PNG.",
+    "metadata",
+  );
+
+  const choices = document.createElement("div");
+  choices.className = "cover-picker-grid";
+  images.forEach((cover) => {
+    const choice = document.createElement("article");
+    choice.className = "cover-choice";
+    const image = document.createElement("img");
+    image.src = catalogImageUrl(cover);
+    image.alt = `Cover option for ${record.album?.title || "record"}`;
+    image.loading = "lazy";
+    image.addEventListener("error", () => image.remove());
+    choice.appendChild(image);
+    safeText(
+      choice,
+      "p",
+      cover.local_file_ref ? "Your upload" : "Provider image",
+      "metadata",
+    );
+    const select = safeText(
+      choice,
+      "button",
+      cover.is_primary ? "Primary cover" : "Use this cover",
+      cover.is_primary ? "primary-button" : "secondary-button",
+    );
+    select.type = "button";
+    select.disabled = Boolean(cover.is_primary);
+    select.addEventListener("click", async () => {
+      clearError();
+      select.disabled = true;
+      setStatus("Saving the primary cover...", true);
+      try {
+        await apiRequest(`/api/images/${encodeURIComponent(cover.image_id)}/primary`, {
+          method: "PUT",
+        });
+        const refreshed = await apiRequest(
+          `/api/records/${encodeURIComponent(record.copy.vinyl_id)}`,
+        );
+        state.collection = await apiRequest("/api/collection");
+        renderRecord(refreshed);
+        setStatus("Primary cover updated.");
+      } catch (error) {
+        showError(error.message, error.code);
+        select.disabled = false;
+        setStatus("");
+      }
+    });
+    choice.appendChild(select);
+    choices.appendChild(choice);
+  });
+  section.appendChild(choices);
+
+  const uploadLabel = safeText(section, "label", "Add your own cover");
+  const uploadId = `record-cover-upload-${record.album.album_id}`;
+  uploadLabel.htmlFor = uploadId;
+  const upload = document.createElement("input");
+  upload.type = "file";
+  upload.id = uploadId;
+  upload.accept = "image/jpeg,image/png";
+  upload.addEventListener("change", async () => {
+    const file = upload.files?.[0];
+    if (!file) return;
+    clearError();
+    upload.disabled = true;
+    setStatus("Uploading cover image...", true);
+    try {
+      await apiRequest(
+        `/api/albums/${encodeURIComponent(record.album.album_id)}/images/upload`,
+        {
+          method: "POST",
+          body: file,
+          headers: { "Content-Type": file.type },
+        },
+      );
+      const refreshed = await apiRequest(
+        `/api/records/${encodeURIComponent(record.copy.vinyl_id)}`,
+      );
+      renderRecord(refreshed);
+      setStatus("Cover uploaded. Choose it as the primary cover.");
+    } catch (error) {
+      showError(error.message, error.code);
+      upload.disabled = false;
+      setStatus("");
+    }
+  });
+  section.appendChild(upload);
+  container.appendChild(section);
+}
+
 function renderRecord(record) {
   state.currentRecord = record;
   const container = document.querySelector("#record-content");
@@ -1060,7 +1201,7 @@ function renderRecord(record) {
   const identity = document.createElement("section");
   identity.className = "record-section record-identity";
   const primaryImage = (record.album?.images || []).find((image) => image.is_primary);
-  const imageUrl = safeExternalUrl(primaryImage?.external_url);
+  const imageUrl = catalogImageUrl(primaryImage);
   if (imageUrl) {
     identity.classList.add("has-cover");
     const image = document.createElement("img");
@@ -1086,6 +1227,7 @@ function renderRecord(record) {
   }
   identity.appendChild(identityDetails);
   container.appendChild(identity);
+  renderCoverPicker(record, container);
 
   const identifiers = [
     ...(record.album?.identifiers || []).map((item) => `${item.identifier_type}: ${item.value}`),
@@ -1764,6 +1906,10 @@ document.querySelector("#collection-clear-empty").addEventListener("click", () =
 document.querySelector("#collection-location-filter").addEventListener("change", renderCollection);
 document.querySelector("#collection-pressing-filter").addEventListener("change", renderCollection);
 document.querySelector("#collection-review-filter").addEventListener("change", renderCollection);
+document.querySelector("#collection-sort").addEventListener("change", (event) => {
+  window.localStorage.setItem(COLLECTION_SORT_KEY, event.target.value);
+  renderCollection();
+});
 document.querySelector("#sleeve-camera").addEventListener("change", selectSleevePhoto);
 document.querySelector("#sleeve-library").addEventListener("change", selectSleevePhoto);
 document.querySelector("#identify-sleeve").addEventListener("click", identifySleeve);
@@ -1794,6 +1940,16 @@ document.querySelector("#return-to-collection").addEventListener("click", showCo
 document.querySelector("#record-back-to-collection").addEventListener("click", showCollection);
 document.querySelector("#catalog-another").addEventListener("click", resetWorkflow);
 document.querySelector("#record-catalog-another").addEventListener("click", resetWorkflow);
+
+const savedCollectionSort = window.localStorage.getItem(COLLECTION_SORT_KEY);
+if ([
+  "title_asc",
+  "title_desc",
+  "artist_asc",
+  "artist_desc",
+].includes(savedCollectionSort)) {
+  document.querySelector("#collection-sort").value = savedCollectionSort;
+}
 
 loadLocations();
 showCollection();

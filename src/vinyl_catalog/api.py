@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 from typing import Annotated, Iterator, Literal, Optional, Union
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
@@ -853,10 +854,15 @@ def create_app(
     if database_path is None:
         database_path = os.environ.get("VINYL_CATALOG_DB", "vinyl_catalog.db")
     configured_path = database_path
+    if str(configured_path) == ":memory:":
+        data_directory = Path.cwd()
+    else:
+        data_directory = Path(configured_path).expanduser().resolve().parent
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.database_path = configured_path
+        app.state.data_directory = data_directory
         connection = open_database(configured_path)
         connection.close()
         try:
@@ -1825,6 +1831,63 @@ def create_app(
     ):
         return service.create_image(album_id=album_id, **body.model_dump())
 
+    @router.post(
+        "/albums/{album_id}/images/upload",
+        response_model=ImageResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Upload a persistent Album Image",
+    )
+    async def upload_album_image(
+        album_id: str,
+        request: Request,
+        is_primary: bool = False,
+        service: CatalogService = service_dep,
+    ):
+        service.get_album(album_id)
+        content_type = request.headers.get("content-type", "").split(";", 1)[0]
+        extensions = {
+            "image/jpeg": (".jpg", b"\xff\xd8\xff"),
+            "image/png": (".png", b"\x89PNG\r\n\x1a\n"),
+        }
+        if content_type not in extensions:
+            return _error_response(
+                415, "unsupported_media_type", "Choose a JPEG or PNG image."
+            )
+        chunks = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_PHOTO_BYTES:
+                return _error_response(
+                    413, "image_too_large", "The image is too large."
+                )
+            chunks.append(chunk)
+        image = b"".join(chunks)
+        extension, signature = extensions[content_type]
+        if not image:
+            return _error_response(400, "empty_image", "The image upload is empty.")
+        if not image.startswith(signature):
+            return _error_response(
+                415, "unsupported_media_type", "The file does not match its image type."
+            )
+        image_directory = data_directory / "images"
+        image_directory.mkdir(parents=True, exist_ok=True)
+        filename = f"{uuid4()}{extension}"
+        image_path = image_directory / filename
+        image_path.write_bytes(image)
+        created = False
+        try:
+            image_record = service.create_image(
+                album_id=album_id,
+                local_file_ref=f"images/{filename}",
+                is_primary=is_primary,
+            )
+            created = True
+            return image_record
+        finally:
+            if not created:
+                image_path.unlink(missing_ok=True)
+
     @router.get(
         "/copies/{copy_id}/images",
         response_model=list[ImageResponse],
@@ -1873,6 +1936,33 @@ def create_app(
     def delete_image(image_id: str, service: CatalogService = service_dep):
         service.delete_image(image_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.get(
+        "/images/{image_id}/content",
+        summary="Read a persistent local Image",
+    )
+    def get_image_content(
+        image_id: str,
+        request: Request,
+        service: CatalogService = service_dep,
+    ):
+        image = service.get_image(image_id)
+        local_ref = image.get("local_file_ref")
+        if not isinstance(local_ref, str) or not local_ref:
+            return _error_response(
+                404, "image_content_unavailable", "This image has no local file."
+            )
+        path = (request.app.state.data_directory / local_ref).resolve()
+        data_root = request.app.state.data_directory.resolve()
+        if path.parent != (data_root / "images").resolve() or not path.is_file():
+            return _error_response(
+                404, "image_content_unavailable", "The local image is unavailable."
+            )
+        return FileResponse(
+            path,
+            media_type="image/png" if path.suffix.casefold() == ".png" else "image/jpeg",
+            headers=NO_CACHE_HEADERS,
+        )
 
     static_dir = Path(__file__).with_name("static")
     if static_dir.is_dir():

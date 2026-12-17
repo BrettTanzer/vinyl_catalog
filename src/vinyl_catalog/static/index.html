@@ -72,6 +72,15 @@
           <button type="reset" id="clear-collection-filters" class="secondary-button">Clear filters</button>
         </div>
       </form>
+      <div class="collection-sort">
+        <label for="collection-sort">Sort collection</label>
+        <select id="collection-sort" name="sort">
+          <option value="title_asc">Title A–Z</option>
+          <option value="title_desc">Title Z–A</option>
+          <option value="artist_asc">Artist A–Z</option>
+          <option value="artist_desc">Artist Z–A</option>
+        </select>
+      </div>
       <p id="collection-count" class="metadata" aria-live="polite"></p>
       <div id="collection-results" class="collection-list"></div>
       <div id="collection-empty" class="empty-state" hidden>
