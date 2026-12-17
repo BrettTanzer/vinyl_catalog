@@ -101,7 +101,7 @@ Details: [archived README](https://github.com/BrettTanzer/vinyl_catalog/blob/b72
 - [x] PT-002c route change over the play session's own MediaRemote data channel: group modified but session downgraded identically (reason 5) — channel-independent; hypothesis rejected
 - [x] PT-002d grouping an incoming Music Assistant session via MediaRemote: same teardown — only native-player sessions survive grouping
 - [x] **PT-002e Music Assistant sync group: SUCCESS — synchronized multiroom from Green.** `media_player.join` (HomeView + Bedroom 1) + MA playback of the turntable stream; Brett verified both rooms perfectly synchronized. No iPhone/Mac/Safari/OwnTone
-- [ ] **Next priority (2026-12-17):** Recreate the deleted `script.turntable`: persist HomeView plus chosen room players in a Music Assistant group, start the proxy stream, preserve/reapply the selected rooms, and wire it to the turntable boolean automation
+- [ ] **Tomorrow's priority (2026-12-17):** Recreate the deleted `script.turntable`: persist HomeView plus chosen room players in a Music Assistant group, start the proxy stream, preserve/reapply the selected rooms, and wire it to the turntable boolean automation. Complete alongside Catalog sorting and cover picker/upload, followed by full tests and live HomeView multiroom validation; optional/future roadmap items are out of scope.
 - [ ] Longer listening test of MA sync (full record side); add/remove rooms mid-play via join/unjoin
 - [x] Retire repository OwnTone/native-grouping POC code and test branches to pushed archive tags with Brett's approval (2026-12-12); leave HA apps, personal pairing files, and credentials unchanged.
 - [ ] Fix per-speaker volume in the POC: in-group OutputDevice ids differ from mDNS `psi` ids (match by name instead)
