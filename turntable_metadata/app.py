@@ -23,6 +23,16 @@ ARTWORK_FILES = {
     "/artwork/runout.png": Path("/media/end-of-side-record-white.png"),
 }
 
+
+def status_artwork_url(cover):
+    base = f"{STATUS_ARTWORK_BASE_URL}/artwork/{cover}.png"
+    try:
+        version = ARTWORK_FILES[f"/artwork/{cover}.png"].stat().st_mtime_ns
+    except OSError:
+        return base
+    return f"{base}?v={version}"
+
+
 with open(OPTIONS_FILE, "r", encoding="utf-8") as file:
     options = json.load(file)
 
@@ -116,7 +126,7 @@ def current_metadata():
             metadata.update({
                 "title": title,
                 "artist": "Turntable",
-                "artwork": f"{STATUS_ARTWORK_BASE_URL}/artwork/{cover}.png",
+                "artwork": status_artwork_url(cover),
             })
         elif state in ("off", "unavailable"):
             metadata.update({

@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import mock_open, patch
 from urllib.error import URLError
 
@@ -248,6 +249,14 @@ class TurntableMetadataTests(unittest.TestCase):
         self.assertIn("http://ha.test:8002/artwork/listening.png", text)
         self.assertNotIn("Selected Artist", text)
         self.assertNotIn("Selected Album", text)
+
+    def test_status_artwork_url_is_versioned_from_file_mtime(self):
+        with patch.object(Path, "stat", return_value=SimpleNamespace(st_mtime_ns=1234)), \
+                patch.object(proxy, "STATUS_ARTWORK_BASE_URL", "http://ha.test:8002"):
+            self.assertEqual(
+                proxy.status_artwork_url("listening"),
+                "http://ha.test:8002/artwork/listening.png?v=1234",
+            )
 
     def test_quiet_gap_keeps_track_and_runout_uses_source_cover(self):
         proxy.recognized_track = ("Artist", "Song")
