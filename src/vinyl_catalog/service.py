@@ -1917,7 +1917,26 @@ class CatalogService:
         def normalized(value: object) -> str:
             if not isinstance(value, str):
                 return ""
-            return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+            value = unicodedata.normalize("NFKC", value).casefold()
+            value = value.replace("\u2018", "'").replace("\u2019", "'")
+            return " ".join(value.split())
+
+        def variants(value: object) -> set[str]:
+            base = normalized(value)
+            if not base:
+                return set()
+            values = {base}
+            if base.startswith("the "):
+                values.add(base[4:].strip())
+            values.update(
+                variant.replace(" & ", " and ")
+                for variant in tuple(values)
+            )
+            values.update(
+                re.sub(r"[\W_]+", " ", variant).strip()
+                for variant in tuple(values)
+            )
+            return {variant for variant in values if variant}
 
         def normalized_isrc(value: object) -> str:
             if not isinstance(value, str):
@@ -1927,19 +1946,12 @@ class CatalogService:
         artist_key = normalized(artist)
         title_key = normalized(title)
         isrc_key = normalized_isrc(isrc)
-        artist_keys_for_provider = {artist_key}
-        if artist_key.startswith("the "):
-            artist_keys_for_provider.add(artist_key[4:].strip())
         session_title = re.fullmatch(
             r"(?P<base>.+?)\s+\(session\s+(?P<number>[1-9][0-9]*)\)",
             title_key,
         )
-        title_keys = {title_key}
-        if session_title:
-            title_keys.add(session_title.group("base").strip())
-        qualified_title = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", title_key)
-        if qualified_title:
-            title_keys.add(qualified_title.group("base").strip())
+        provider_artist_keys = variants(artist)
+        provider_title_keys = self._recognition_title_keys(title)
         matches = []
         for item in self.list_collection():
             record = self.get_catalog_record(item["vinyl_id"])
@@ -1952,12 +1964,15 @@ class CatalogService:
             artist_record = album.get("artists", [])
             for link in artist_record:
                 if isinstance(link, dict) and isinstance(link.get("artist"), dict):
-                    artist_keys.add(normalized(link["artist"].get("canonical_name")))
+                    artist = link["artist"]
+                    artist_keys.add(normalized(artist.get("canonical_name")))
+                    artist_keys.update(
+                        normalized(alias.get("alias_name"))
+                        for alias in artist.get("aliases", [])
+                        if isinstance(alias, dict)
+                    )
             artist_keys.discard("")
-            comparable_artist_keys = set(artist_keys)
-            comparable_artist_keys.update(
-                key[4:].strip() for key in artist_keys if key.startswith("the ")
-            )
+            comparable_artist_keys = set().union(*(variants(key) for key in artist_keys))
             matching_isrc = isrc_key and any(
                 identifier.get("identifier_type") == "isrc"
                 and normalized_isrc(identifier.get("value")) == isrc_key
@@ -1967,10 +1982,14 @@ class CatalogService:
                 for identifier in track.get("identifiers", [])
                 if isinstance(identifier, dict)
             )
-            artist_score = 10 if artist_key in artist_keys else 5
-            if not matching_isrc and artist_score == 5 and not (
-                artist_keys_for_provider.intersection(comparable_artist_keys)
-            ):
+            artist_score = (
+                10
+                if artist_key in comparable_artist_keys
+                else 5
+                if provider_artist_keys.intersection(comparable_artist_keys)
+                else 0
+            )
+            if not matching_isrc and not artist_score:
                 continue
             matching_track_titles = [
                 track.get("title")
@@ -1979,11 +1998,13 @@ class CatalogService:
                 for track in side.get("tracks", [])
                 if isinstance(track, dict)
             ]
-            direct_title_match = title_key in {
-                normalized(value) for value in matching_track_titles
-            }
+            catalog_title_keys = {normalized(value) for value in matching_track_titles}
+            direct_title_match = title_key in catalog_title_keys or (
+                session_title is not None
+                and session_title.group("base").strip() in catalog_title_keys
+            )
             normalized_title_match = any(
-                self._recognition_title_keys(value).intersection(title_keys)
+                self._recognition_title_keys(value).intersection(provider_title_keys)
                 for value in matching_track_titles
             )
             if matching_isrc:
@@ -1992,7 +2013,7 @@ class CatalogService:
                 matches.append((artist_score + (10 if direct_title_match else 5), record))
         if len(matches) == 1:
             return {
-                "status": "exact",
+                "status": "exact" if matches[0][0] >= 20 else "probable",
                 "record": matches[0][1],
                 "matching_vinyl_ids": [matches[0][1]["copy"]["vinyl_id"]],
             }
@@ -2020,12 +2041,15 @@ class CatalogService:
             return set()
         normalized_value = " ".join(
             unicodedata.normalize("NFKC", value).casefold().split()
-        )
+        ).replace("\u2018", "'").replace("\u2019", "'")
         keys = {normalized_value}
         qualified = re.fullmatch(r"(?P<base>.+?)\s+\([^)]+\)", normalized_value)
         if qualified:
             keys.add(qualified.group("base").strip())
-        return keys
+        expanded = set(keys)
+        expanded.update(value.replace(" & ", " and ") for value in tuple(keys))
+        expanded.update(re.sub(r"[\W_]+", " ", value).strip() for value in tuple(keys))
+        return {value for value in expanded if value}
 
     def _identifiers_for(self, entity_type: str, entity_id: str):
         rows = self.connection.execute(

@@ -129,7 +129,7 @@ class CatalogServiceTests(unittest.TestCase):
             "The Sugarhill Gang", "Rapper's Delight (4SM Mix)"
         )
 
-        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["status"], "probable")
         self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
 
     def test_recognition_returns_best_supported_copy_as_probable(self):
