@@ -59,8 +59,8 @@ Details: docs/NEXT_STEPS_album_first.md
 - [ ] Align the runout announcement to speaker output and pause after five delivered seconds. Brett chose to live with the current source-candidate timer for now; it may pause too early or too late. Do not describe it as verified output timing or substitute another guessed fixed delay for output alignment.
 
 ### After timing tuning: Catalog collection UX
-- [ ] Add collection sorting by artist and title, each in A-Z and Z-A order; preserve existing search/filter state while changing sort order and use a stable secondary title/artist/VINYL ID order.
-- [ ] Add record cover-art choice: show up to 10 provider/available album-cover candidates, let Brett select the preferred image, persist only that selection as primary, and preserve the existing source/reference metadata. Keep exact album/pressing identity separate from artwork choice.
+- [ ] Add collection sorting by artist and title, each in A-Z and Z-A order. Remember the last chosen sort across sessions; preserve search/filter state while changing sort, and use a stable secondary title/artist/VINYL ID order.
+- [ ] Add record cover-art choice on record detail: show up to 10 deduplicated available provider covers, allow a user-owned upload as another candidate, let Brett select one primary image, and retain source/reference metadata. Keep exact album/pressing identity separate from artwork choice.
 
 ### Consolidated production deployment (2026-12-13)
 - Brett approved pushing both repositories and deploying only Listener 1.7.2 and proxy 1.3.3 on 2026-12-13, after identity/options, health and recoverable-backup checks. Brief app interruption is approved; no playback test, MA/Catalog update or automatic Runout actions are authorized.
