@@ -16,7 +16,7 @@ recognized_track = None
 listener_source_state = None
 last_icy_artwork = None
 last_icy_title = None
-icy_artwork_marker = ""
+icy_artwork_marker = "\u200b"
 ARTWORK_FILES = {
     "/artwork/listening.png": Path("/media/listening-record-white.png"),
     "/artwork/paused.png": Path("/media/paused-record-white.png"),
@@ -240,7 +240,7 @@ def icy_block():
         and visible_title == last_icy_title
     ):
         icy_artwork_marker = "" if icy_artwork_marker else "\u200b"
-    elif visible_title != last_icy_title:
+    elif last_icy_title is not None and visible_title != last_icy_title:
         icy_artwork_marker = ""
     last_icy_artwork = artwork
     last_icy_title = visible_title

@@ -111,6 +111,26 @@ class TurntableMetadataTests(unittest.TestCase):
         self.assertEqual(changed, stable)
         self.assertIn("StreamUrl='https://example.test/new-cover.png';", changed)
 
+    def test_first_icy_block_forces_artwork_refresh(self):
+        proxy.last_icy_artwork = None
+        proxy.last_icy_title = None
+        proxy.icy_artwork_marker = "\u200b"
+        with patch.object(
+            proxy,
+            "current_metadata",
+            return_value={
+                "title": "Listening",
+                "artist": "Turntable",
+                "album": "Selected",
+                "artwork": "http://ha.test/listening.png?v=1",
+                "source_state": "listening",
+            },
+        ):
+            block = proxy.icy_block()[1:].rstrip(b"\0").decode()
+
+        self.assertIn("StreamTitle='Turntable - Listening\u200b';", block)
+        self.assertIn("StreamUrl='http://ha.test/listening.png?v=1';", block)
+
     def test_projected_title_is_displayed_without_a_qualifier(self):
         response = state_response(
             title="Song", artist="Other Artist", recognized_at="2026-12-11T12:00:00Z",
