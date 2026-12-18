@@ -40,7 +40,7 @@ def discover_media_players() -> List[dict]:
             "Home Assistant device discovery returned malformed data."
         )
 
-    players = []
+    candidates = []
     for entity in payload:
         if not isinstance(entity, dict):
             continue
@@ -52,9 +52,11 @@ def discover_media_players() -> List[dict]:
         attributes = entity.get("attributes")
         if not isinstance(attributes, dict):
             attributes = {}
+        if attributes.get("mass_player_type") == "group":
+            continue
         name = attributes.get("friendly_name") or entity_id.removeprefix("media_player.")
         music_assistant_player = attributes.get("mass_player_type") == "player"
-        players.append(
+        candidates.append(
             {
                 "name": str(name),
                 "home_assistant_entity_id": entity_id,
@@ -73,4 +75,16 @@ def discover_media_players() -> List[dict]:
                 ),
             }
         )
+
+    by_name = {}
+    for player in candidates:
+        key = " ".join(player["name"].casefold().split())
+        by_name.setdefault(key, []).append(player)
+
+    players = []
+    for matches in by_name.values():
+        music_assistant = [
+            player for player in matches if player["music_assistant_paired"]
+        ]
+        players.extend(music_assistant or matches)
     return players

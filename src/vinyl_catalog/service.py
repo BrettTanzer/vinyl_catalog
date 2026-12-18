@@ -785,6 +785,11 @@ class CatalogService:
     def sync_playback_devices(
         self, discovered_devices: Sequence[Mapping[str, object]]
     ) -> List[Dict[str, object]]:
+        discovered_ids = {
+            device.get("home_assistant_entity_id")
+            for device in discovered_devices
+            if isinstance(device.get("home_assistant_entity_id"), str)
+        }
         with self._atomic():
             self.connection.execute(
                 """
@@ -792,6 +797,16 @@ class CatalogService:
                 WHERE home_assistant_entity_id LIKE 'media_player.owntone_%'
                 """
             )
+            if discovered_ids:
+                placeholders = ", ".join("?" for _ in discovered_ids)
+                self.connection.execute(
+                    f"""
+                    DELETE FROM playback_device
+                    WHERE discovery_source = 'home_assistant'
+                      AND home_assistant_entity_id NOT IN ({placeholders})
+                    """,
+                    tuple(discovered_ids),
+                )
         for discovered in discovered_devices:
             entity_id = discovered.get("home_assistant_entity_id")
             if not isinstance(entity_id, str) or not entity_id:

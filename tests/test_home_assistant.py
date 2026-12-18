@@ -1,0 +1,50 @@
+import unittest
+
+from vinyl_catalog.home_assistant import discover_media_players
+
+
+class HomeAssistantDiscoveryTests(unittest.TestCase):
+    def test_virtual_groups_are_ignored_and_ma_player_replaces_native_duplicate(self):
+        states = [
+            {
+                "entity_id": "media_player.living_room_dual",
+                "state": "idle",
+                "attributes": {
+                    "friendly_name": "Living Room Dual",
+                    "mass_player_type": "group",
+                },
+            },
+            {
+                "entity_id": "media_player.bedroom_bedroom_2",
+                "state": "idle",
+                "attributes": {"friendly_name": "Bedroom"},
+            },
+            {
+                "entity_id": "media_player.bedroom_bedroom",
+                "state": "playing",
+                "attributes": {
+                    "friendly_name": "Bedroom",
+                    "mass_player_type": "player",
+                },
+            },
+        ]
+
+        from unittest.mock import patch
+
+        with patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value = type(
+                "Response",
+                (),
+                {"read": lambda self: __import__("json").dumps(states).encode()},
+            )()
+            with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "token"}):
+                players = discover_media_players()
+
+        self.assertEqual(
+            [player["home_assistant_entity_id"] for player in players],
+            ["media_player.bedroom_bedroom"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -180,7 +180,7 @@ class CatalogAPITests(unittest.TestCase):
             },
             {
                 "name": "Guest Room",
-                "home_assistant_entity_id": "media_player.guest_room",
+                "home_assistant_entity_id": "media_player.guest_room_guest_room",
                 "music_assistant_player_id": None,
                 "discovery_source": "home_assistant",
                 "discovered": True,
@@ -219,6 +219,47 @@ class CatalogAPITests(unittest.TestCase):
                 device["home_assistant_entity_id"]
                 for device in self.client.get("/api/playback/devices").json()
             },
+        )
+
+    @patch("vinyl_catalog.api.discover_media_players")
+    def test_discovery_refresh_removes_native_duplicates_and_retired_groups(self, discover):
+        native = self.client.post(
+            "/api/playback/devices",
+            json={
+                "name": "Bedroom",
+                "home_assistant_entity_id": "media_player.bedroom_bedroom_2",
+                "discovery_source": "home_assistant",
+                "home_assistant_paired": True,
+            },
+        )
+        self.assertEqual(native.status_code, 201)
+        virtual_group = self.client.post(
+            "/api/playback/devices",
+            json={
+                "name": "Living Room Dual",
+                "home_assistant_entity_id": "media_player.living_room_dual",
+                "discovery_source": "home_assistant",
+                "home_assistant_paired": True,
+            },
+        )
+        self.assertEqual(virtual_group.status_code, 201)
+        discover.return_value = [
+            {
+                "name": "Bedroom",
+                "home_assistant_entity_id": "media_player.bedroom_bedroom",
+                "music_assistant_player_id": "media_player.bedroom_bedroom",
+                "discovery_source": "home_assistant",
+                "discovered": True,
+                "home_assistant_paired": True,
+                "music_assistant_paired": True,
+                "enabled": True,
+                "notes": "Ready.",
+            }
+        ]
+        devices = self.client.post("/api/playback/devices/discover").json()
+        self.assertEqual(
+            [device["home_assistant_entity_id"] for device in devices],
+            ["media_player.bedroom_bedroom"],
         )
 
     def test_playback_selection_tracks_live_record_and_clears_on_deletion(self):
