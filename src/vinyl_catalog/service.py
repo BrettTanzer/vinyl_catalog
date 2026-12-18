@@ -782,6 +782,41 @@ class CatalogService:
             )
         return self.get_playback_device(device_id)
 
+    def sync_playback_devices(
+        self, discovered_devices: Sequence[Mapping[str, object]]
+    ) -> List[Dict[str, object]]:
+        for discovered in discovered_devices:
+            entity_id = discovered.get("home_assistant_entity_id")
+            if not isinstance(entity_id, str) or not entity_id:
+                continue
+            existing = self.connection.execute(
+                """
+                SELECT device_id FROM playback_device
+                WHERE home_assistant_entity_id = ?
+                """,
+                (entity_id,),
+            ).fetchone()
+            values = {
+                key: value
+                for key, value in discovered.items()
+                if key
+                in {
+                    "name",
+                    "home_assistant_entity_id",
+                    "music_assistant_player_id",
+                    "discovery_source",
+                    "discovered",
+                    "home_assistant_paired",
+                    "music_assistant_paired",
+                    "notes",
+                }
+            }
+            if existing is None:
+                self.create_playback_device(**values)
+            else:
+                self.update_playback_device(existing["device_id"], **values)
+        return self.list_playback_devices()
+
     def get_playback_device(self, device_id: str) -> Dict[str, object]:
         record = self._get(
             "playback_device", "device_id", device_id, "Playback device"

@@ -46,6 +46,10 @@ from .musicbrainz import (
 from .gemini import (
     GeminiSleeveClient,
 )
+from .home_assistant import (
+    HomeAssistantDiscoveryError,
+    discover_media_players,
+)
 from .cataloging import (
     build_import_preview,
     compare_releases,
@@ -1208,6 +1212,22 @@ def create_app(
             return service.create_playback_device(**body.model_dump())
         except (ConflictError, ValidationError) as error:
             raise_starlette_error(error)
+
+    @router.post(
+        "/playback/devices/discover",
+        response_model=list[PlaybackDeviceResponse],
+        summary="Discover and refresh Home Assistant playback devices",
+    )
+    def discover_playback_devices(
+        service: CatalogService = service_dep,
+    ):
+        try:
+            devices = discover_media_players()
+            return service.sync_playback_devices(devices)
+        except HomeAssistantDiscoveryError as error:
+            raise_starlette_error(
+                ValidationError(str(error))
+            )
 
     @router.patch(
         "/playback/devices/{device_id}",

@@ -906,12 +906,21 @@ const DEVICE_STATUS_LABELS = {
 
 async function showDevices() {
   clearError();
-  setStatus("Loading playback devices...", true);
+  setStatus("Discovering playback devices...", true);
   try {
-    state.devices = await apiRequest("/api/playback/devices");
+    state.devices = await apiRequest("/api/playback/devices/discover", {
+      method: "POST",
+    });
     renderDevices();
     goToStep("devices");
   } catch (error) {
+    try {
+      state.devices = await apiRequest("/api/playback/devices");
+      renderDevices();
+      goToStep("devices");
+    } catch (loadError) {
+      showError(loadError.message, loadError.code);
+    }
     showError(error.message, error.code);
   } finally {
     setStatus("");
@@ -2107,6 +2116,7 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
 
 document.querySelector("#nav-collection").addEventListener("click", showCollection);
 document.querySelector("#nav-devices").addEventListener("click", showDevices);
+document.querySelector("#refresh-devices").addEventListener("click", showDevices);
 document.querySelector("#nav-add-record").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-add-first").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-filter-form").addEventListener("submit", (event) => {

@@ -1,5 +1,5 @@
 name: "Moxy Vinyl Catalog"
-version: "0.4.0"
+version: "0.4.1"
 slug: "vinyl_catalog"
 description: "Persistent vinyl collection catalog."
 arch:
@@ -10,6 +10,7 @@ startup: application
 boot: auto
 ingress: true
 ingress_port: 8099
+homeassistant_api: true
 ports:
   8099/tcp: 8099
 ports_description:

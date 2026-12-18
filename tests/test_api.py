@@ -164,6 +164,46 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(self.client.get("/api/playback/devices").json(), [])
 
+    @patch("vinyl_catalog.api.discover_media_players")
+    def test_playback_devices_are_discovered_from_home_assistant(self, discover):
+        discover.return_value = [
+            {
+                "name": "Bedroom",
+                "home_assistant_entity_id": "media_player.bedroom_bedroom",
+                "music_assistant_player_id": "media_player.bedroom_bedroom",
+                "discovery_source": "home_assistant",
+                "discovered": True,
+                "home_assistant_paired": True,
+                "music_assistant_paired": True,
+                "enabled": True,
+                "notes": "Ready in Home Assistant and Music Assistant.",
+            },
+            {
+                "name": "Guest Room",
+                "home_assistant_entity_id": "media_player.guest_room",
+                "music_assistant_player_id": None,
+                "discovery_source": "home_assistant",
+                "discovered": True,
+                "home_assistant_paired": True,
+                "music_assistant_paired": False,
+                "enabled": True,
+                "notes": "Pair in Music Assistant to make it usable.",
+            },
+        ]
+
+        response = self.client.post("/api/playback/devices/discover")
+        self.assertEqual(response.status_code, 200, response.text)
+        devices = response.json()
+        self.assertEqual(len(devices), 2)
+        self.assertEqual(
+            {device["status"] for device in devices},
+            {"ready", "needs_music_assistant"},
+        )
+        self.assertEqual(
+            self.client.post("/api/playback/devices/discover").status_code, 200
+        )
+        self.assertEqual(len(self.client.get("/api/playback/devices").json()), 2)
+
     def test_playback_selection_tracks_live_record_and_clears_on_deletion(self):
         self.assertIsNone(self.client.get("/api/playback/selection").json()["record"])
         album, release = self._create_album_release()

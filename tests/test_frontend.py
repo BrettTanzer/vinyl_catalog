@@ -26,7 +26,7 @@ class FrontendContractTests(unittest.TestCase):
             entry.headers["cache-control"],
             "no-store, no-cache, must-revalidate",
         )
-        self.assertIn("Vinyl Catalog", entry.text)
+        self.assertIn("Moxy Vinyl Catalog", entry.text)
         self.assertIn("© 2026 MoxyAI LLC", entry.text)
 
         catalog = self.client.get("/catalog")
@@ -65,6 +65,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("My Collection", html)
         self.assertIn('id="nav-collection"', html)
         self.assertIn('id="nav-devices"', html)
+        self.assertIn('id="refresh-devices"', html)
         self.assertIn('id="nav-add-record"', html)
         self.assertIn('id="device-form"', html)
         self.assertIn('id="collection-search"', html)
@@ -96,6 +97,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("object-fit: contain", css)
         self.assertIn("Refine pressing", javascript)
         self.assertIn("/api/playback/devices", javascript)
+        self.assertIn("/api/playback/devices/discover", javascript)
         self.assertIn("HA paired — pair in Music Assistant", javascript)
         self.assertIn('safeText(locationSection, "h3", "Location");', javascript)
         self.assertIn("Fill missing durations from MusicBrainz", javascript)
