@@ -22,6 +22,7 @@ const state = {
   playbackVinylId: null,
   playbackSelectionKnown: false,
   locations: [],
+  devices: [],
   loading: false,
 };
 
@@ -216,7 +217,9 @@ async function prepareCoverUpload(file) {
 }
 
 function goToStep(step) {
-  const allowed = ["collection", "find", "candidates", "copy", "complete", "record"];
+  const allowed = [
+    "collection", "devices", "find", "candidates", "copy", "complete", "record",
+  ];
   if (!allowed.includes(step)) return;
   state.activeStep = step;
   document.querySelectorAll("[data-step-panel]").forEach((panel) => {
@@ -227,7 +230,7 @@ function goToStep(step) {
     else item.removeAttribute("aria-current");
   });
   document.querySelector(".progress").hidden =
-    step === "collection" || step === "record";
+    step === "collection" || step === "record" || step === "devices";
   clearError();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -889,6 +892,162 @@ async function showCollection() {
   } catch (error) {
     showError(error.message, error.code);
   } finally {
+    setStatus("");
+  }
+}
+
+const DEVICE_STATUS_LABELS = {
+  missing: "Not discovered",
+  discovered: "Discovered — pair in Home Assistant",
+  needs_music_assistant: "HA paired — pair in Music Assistant",
+  disabled: "Paired — disabled",
+  ready: "Ready for playback",
+};
+
+async function showDevices() {
+  clearError();
+  setStatus("Loading playback devices...", true);
+  try {
+    state.devices = await apiRequest("/api/playback/devices");
+    renderDevices();
+    goToStep("devices");
+  } catch (error) {
+    showError(error.message, error.code);
+  } finally {
+    setStatus("");
+  }
+}
+
+async function updateDevice(device, fields, message) {
+  clearError();
+  setStatus("Updating device...", true);
+  try {
+    const updated = await apiRequest(
+      `/api/playback/devices/${encodeURIComponent(device.device_id)}`,
+      { method: "PATCH", body: JSON.stringify(fields) },
+    );
+    state.devices = state.devices.map((item) =>
+      item.device_id === updated.device_id ? updated : item
+    );
+    renderDevices();
+    setStatus(message);
+  } catch (error) {
+    showError(error.message, error.code);
+    setStatus("");
+  }
+}
+
+async function deletePlaybackDevice(device) {
+  if (!window.confirm(`Remove ${device.name} from the playback device list?`)) return;
+  clearError();
+  setStatus("Removing device...", true);
+  try {
+    await apiRequest(
+      `/api/playback/devices/${encodeURIComponent(device.device_id)}`,
+      { method: "DELETE" },
+    );
+    state.devices = state.devices.filter((item) => item.device_id !== device.device_id);
+    renderDevices();
+    setStatus(`${device.name} removed.`);
+  } catch (error) {
+    showError(error.message, error.code);
+    setStatus("");
+  }
+}
+
+function addDeviceToggle(actions, device, field, label) {
+  const button = safeText(
+    actions,
+    "button",
+    `${label}: ${device[field] ? "Yes" : "No"}`,
+    "secondary-button",
+  );
+  button.type = "button";
+  button.setAttribute("aria-pressed", device[field] ? "true" : "false");
+  button.addEventListener("click", () => updateDevice(
+    device,
+    { [field]: !device[field] },
+    `${device.name} updated.`,
+  ));
+  return button;
+}
+
+function renderDevices() {
+  const results = document.querySelector("#device-results");
+  results.replaceChildren();
+  document.querySelector("#device-count").textContent =
+    `${state.devices.filter((device) => device.usable).length} of ${state.devices.length} devices ready`;
+  document.querySelector("#device-empty").hidden = state.devices.length > 0;
+  state.devices.forEach((device) => {
+    const card = document.createElement("article");
+    card.className = "device-card";
+    const heading = document.createElement("div");
+    heading.className = "device-card-heading";
+    safeText(heading, "h3", device.name);
+    safeText(
+      heading,
+      "span",
+      DEVICE_STATUS_LABELS[device.status] || device.status,
+      `device-status device-status-${device.status}`,
+    );
+    card.appendChild(heading);
+    safeText(card, "p", `Room: ${device.room_name || "Not set"}`, "metadata");
+    safeText(
+      card,
+      "p",
+      `Home Assistant: ${device.home_assistant_entity_id || "Not paired or not linked"}`,
+      "metadata",
+    );
+    safeText(
+      card,
+      "p",
+      `Music Assistant: ${device.music_assistant_player_id || "Not paired or not linked"}`,
+      "metadata",
+    );
+    if (device.notes) safeText(card, "p", device.notes);
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    addDeviceToggle(actions, device, "discovered", "Discovered");
+    addDeviceToggle(actions, device, "home_assistant_paired", "HA paired");
+    addDeviceToggle(actions, device, "music_assistant_paired", "MA paired");
+    addDeviceToggle(actions, device, "enabled", "Enabled");
+    const remove = safeText(actions, "button", "Remove", "danger-button");
+    remove.type = "button";
+    remove.addEventListener("click", () => deletePlaybackDevice(device));
+    card.appendChild(actions);
+    results.appendChild(card);
+  });
+}
+
+async function createPlaybackDevice(form) {
+  clearError();
+  const data = new FormData(form);
+  const optional = (field) => data.get(field)?.toString().trim() || null;
+  setStatus("Adding playback device...", true);
+  try {
+    const created = await apiRequest("/api/playback/devices", {
+      method: "POST",
+      body: JSON.stringify({
+        name: data.get("name").toString().trim(),
+        room_name: optional("room_name"),
+        home_assistant_entity_id: optional("home_assistant_entity_id"),
+        music_assistant_player_id: optional("music_assistant_player_id"),
+        discovery_source: data.get("discovery_source"),
+        discovered: data.has("discovered"),
+        home_assistant_paired: data.has("home_assistant_paired"),
+        music_assistant_paired: data.has("music_assistant_paired"),
+        enabled: data.has("enabled"),
+        notes: optional("notes"),
+      }),
+    });
+    state.devices.push(created);
+    form.reset();
+    document.querySelector("#device-discovered").checked = true;
+    document.querySelector("#device-enabled").checked = true;
+    renderDevices();
+    setStatus(`${created.name} added. Pairing is still tracked separately.`);
+  } catch (error) {
+    showError(error.message, error.code);
     setStatus("");
   }
 }
@@ -1947,6 +2106,7 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
 });
 
 document.querySelector("#nav-collection").addEventListener("click", showCollection);
+document.querySelector("#nav-devices").addEventListener("click", showDevices);
 document.querySelector("#nav-add-record").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-add-first").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-filter-form").addEventListener("submit", (event) => {
@@ -1965,6 +2125,10 @@ document.querySelector("#collection-review-filter").addEventListener("change", r
 document.querySelector("#collection-sort").addEventListener("change", (event) => {
   window.localStorage.setItem(COLLECTION_SORT_KEY, event.target.value);
   renderCollection();
+});
+document.querySelector("#device-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  createPlaybackDevice(event.currentTarget);
 });
 document.querySelector("#sleeve-camera").addEventListener("change", selectSleevePhoto);
 document.querySelector("#sleeve-library").addEventListener("change", selectSleevePhoto);

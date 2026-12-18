@@ -25,6 +25,7 @@ EXPECTED_TABLES = {
     "location",
     "copy",
     "playback_selection",
+    "playback_device",
     "vinyl_id_sequence",
     "disc",
     "side",
@@ -186,7 +187,7 @@ class DatabaseTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(copy["pressing_status"], "unresolved")
             self.assertIsNone(copy["discogs_release_id"])
-            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(upgraded.execute("PRAGMA user_version").fetchone()[0], 6)
             track = upgraded.execute(
                 """
                 SELECT catalog_duration_ms, catalog_duration_source
@@ -258,7 +259,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(indexes, EXPECTED_EXPLICIT_INDEXES)
 
         self.assertEqual(
-            self.connection.execute("PRAGMA user_version").fetchone()[0], 5
+            self.connection.execute("PRAGMA user_version").fetchone()[0], 6
         )
         catalogs = self.connection.execute(
             "SELECT catalog_id, catalog_name, schema_version, created_at, updated_at "
@@ -266,7 +267,7 @@ class DatabaseTests(unittest.TestCase):
         ).fetchall()
         self.assertEqual(len(catalogs), 1)
         self.assertEqual(catalogs[0]["catalog_name"], "Vinyl Catalog")
-        self.assertEqual(catalogs[0]["schema_version"], 5)
+        self.assertEqual(catalogs[0]["schema_version"], 6)
         self.assertRegex(catalogs[0]["catalog_id"], r"^[0-9a-f-]{36}$")
         self.assertTrue(catalogs[0]["created_at"].endswith("Z"))
         self.assertTrue(catalogs[0]["updated_at"].endswith("Z"))

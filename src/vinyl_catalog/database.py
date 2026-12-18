@@ -9,7 +9,7 @@ from uuid import uuid4
 
 
 INITIAL_SCHEMA_VERSION = 1
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CATALOG_NAME = "Vinyl Catalog"
 VINYL_SEQUENCE_KEY = "copy_vinyl"
 INITIAL_LOCATIONS = (
@@ -25,6 +25,7 @@ _MIGRATIONS = {
     3: Path(__file__).parent / "migrations" / "003_track_duration_source.sql",
     4: Path(__file__).parent / "migrations" / "004_playback_selection.sql",
     5: Path(__file__).parent / "migrations" / "005_copy_needs_review.sql",
+    6: Path(__file__).parent / "migrations" / "006_playback_devices.sql",
 }
 _IDENTIFIER_TARGETS = {
     "artist": ("artist", "artist_id"),

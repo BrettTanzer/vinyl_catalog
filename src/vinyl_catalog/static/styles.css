@@ -512,6 +512,48 @@ textarea { resize: vertical; }
 .collection-card .metadata { font-size: 0.88rem; }
 .collection-view #collection-count { margin: 12px 0 0; }
 
+.device-add-panel,
+.device-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 12px;
+}
+
+.device-add-panel summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.device-add-panel form { margin-top: 10px; }
+.device-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.device-list { display: grid; gap: 10px; margin-top: 12px; }
+.device-card-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.device-card-heading h3 { margin: 0; }
+.device-status {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--bg);
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.device-status-ready { color: #73d13d; }
+.device-status-discovered,
+.device-status-needs_music_assistant { color: #f6b84a; }
+.device-status-missing { color: var(--danger); }
+
 .location-editor { display: grid; gap: 8px; }
 .location-editor label { margin: 4px 0 0; }
 .record-loan-fields { display: grid; gap: 5px; }
@@ -772,7 +814,7 @@ textarea { resize: vertical; }
     justify-content: space-between;
   }
 
-  .primary-navigation { grid-template-columns: repeat(2, auto); }
+  .primary-navigation { grid-template-columns: repeat(3, auto); }
   .workflow { height: calc(100dvh - 68px); }
   .lookup-tabs button { font-size: 0.78rem; }
 }

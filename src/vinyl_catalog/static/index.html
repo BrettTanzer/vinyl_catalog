@@ -16,6 +16,7 @@
     </div>
     <nav class="primary-navigation" aria-label="Main navigation">
       <button type="button" id="nav-collection" class="secondary-button">Collection</button>
+      <button type="button" id="nav-devices" class="secondary-button">Playback devices</button>
       <button type="button" id="nav-add-record" class="primary-button">Add a record</button>
     </nav>
   </header>
@@ -88,6 +89,62 @@
         <p id="collection-empty-message">Add a record to start building your catalog.</p>
         <button type="button" id="collection-add-first" class="primary-button">Add your first record</button>
         <button type="button" id="collection-clear-empty" class="secondary-button" hidden>Clear filters</button>
+      </div>
+    </section>
+
+    <section class="collection-view" id="step-devices" data-step-panel="devices" hidden>
+      <div class="step-heading">
+        <p class="step-kicker">Playback setup</p>
+        <h2>Playback devices</h2>
+        <p>Track discovery, Home Assistant pairing, and Music Assistant pairing separately.</p>
+      </div>
+      <details class="device-add-panel" open>
+        <summary>Add a playback device</summary>
+        <form id="device-form">
+          <label for="device-name">Device name</label>
+          <input id="device-name" name="name" type="text" required>
+          <label for="device-room">Room</label>
+          <input id="device-room" name="room_name" type="text">
+          <label for="device-ha-entity">Home Assistant entity ID <span class="optional">(optional)</span></label>
+          <input id="device-ha-entity" name="home_assistant_entity_id" type="text" placeholder="media_player.guest_room">
+          <label for="device-ma-player">Music Assistant player ID <span class="optional">(optional)</span></label>
+          <input id="device-ma-player" name="music_assistant_player_id" type="text">
+          <label for="device-discovery-source">Discovered through</label>
+          <select id="device-discovery-source" name="discovery_source">
+            <option value="manual">Manual entry</option>
+            <option value="home_assistant">Home Assistant</option>
+            <option value="music_assistant">Music Assistant</option>
+          </select>
+          <div class="device-checks">
+            <label class="toggle-control" for="device-discovered">
+              <input id="device-discovered" name="discovered" type="checkbox" checked>
+              Discovered
+            </label>
+            <label class="toggle-control" for="device-ha-paired">
+              <input id="device-ha-paired" name="home_assistant_paired" type="checkbox">
+              Paired in Home Assistant
+            </label>
+            <label class="toggle-control" for="device-ma-paired">
+              <input id="device-ma-paired" name="music_assistant_paired" type="checkbox">
+              Paired in Music Assistant
+            </label>
+            <label class="toggle-control" for="device-enabled">
+              <input id="device-enabled" name="enabled" type="checkbox" checked>
+              Enabled
+            </label>
+          </div>
+          <label for="device-notes">Notes <span class="optional">(optional)</span></label>
+          <textarea id="device-notes" name="notes" rows="3"></textarea>
+          <div class="action-row">
+            <button class="primary-button" type="submit">Add device</button>
+          </div>
+        </form>
+      </details>
+      <p id="device-count" class="metadata" aria-live="polite"></p>
+      <div id="device-results" class="device-list"></div>
+      <div id="device-empty" class="empty-state" hidden>
+        <h3>No playback devices added</h3>
+        <p>Add discovered speakers and Apple TVs above, then record pairing as each system is completed.</p>
       </div>
     </section>
 

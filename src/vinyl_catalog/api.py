@@ -105,6 +105,7 @@ TransitionType = Literal[
     "standard_gap", "short_gap", "continuous", "fade", "spoken", "applause", "unknown"
 ]
 IdentifierEntityType = Literal["artist", "album", "release", "side", "track"]
+DiscoverySource = Literal["manual", "home_assistant", "music_assistant"]
 
 
 class RequestModel(BaseModel):
@@ -143,6 +144,52 @@ class LocationResponse(ResponseModel):
     location_type: str
     description: Optional[str] = None
     created_at: str
+
+
+class PlaybackDeviceCreate(RequestModel):
+    name: str
+    room_name: Optional[str] = None
+    home_assistant_entity_id: Optional[str] = None
+    music_assistant_player_id: Optional[str] = None
+    discovery_source: DiscoverySource = "manual"
+    discovered: StrictBool = True
+    home_assistant_paired: StrictBool = False
+    music_assistant_paired: StrictBool = False
+    enabled: StrictBool = True
+    notes: Optional[str] = None
+
+
+class PlaybackDeviceUpdate(RequestModel):
+    name: Optional[str] = None
+    room_name: Optional[str] = None
+    home_assistant_entity_id: Optional[str] = None
+    music_assistant_player_id: Optional[str] = None
+    discovery_source: Optional[DiscoverySource] = None
+    discovered: Optional[StrictBool] = None
+    home_assistant_paired: Optional[StrictBool] = None
+    music_assistant_paired: Optional[StrictBool] = None
+    enabled: Optional[StrictBool] = None
+    notes: Optional[str] = None
+
+
+class PlaybackDeviceResponse(ResponseModel):
+    device_id: str
+    name: str
+    room_name: Optional[str] = None
+    home_assistant_entity_id: Optional[str] = None
+    music_assistant_player_id: Optional[str] = None
+    discovery_source: DiscoverySource
+    discovered: bool
+    home_assistant_paired: bool
+    music_assistant_paired: bool
+    enabled: bool
+    usable: bool
+    status: Literal[
+        "missing", "discovered", "needs_music_assistant", "disabled", "ready"
+    ]
+    notes: Optional[str] = None
+    created_at: str
+    updated_at: str
 
 
 class ArtistAliasCreate(RequestModel):
@@ -1138,6 +1185,61 @@ def create_app(
     )
     def locations(service: CatalogService = service_dep):
         return service.list_locations()
+
+    @router.get(
+        "/playback/devices",
+        response_model=list[PlaybackDeviceResponse],
+        summary="List playback devices and pairing readiness",
+    )
+    def playback_devices(service: CatalogService = service_dep):
+        return service.list_playback_devices()
+
+    @router.post(
+        "/playback/devices",
+        response_model=PlaybackDeviceResponse,
+        status_code=status.HTTP_201_CREATED,
+        summary="Add a playback device",
+    )
+    def create_playback_device(
+        body: PlaybackDeviceCreate,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            return service.create_playback_device(**body.model_dump())
+        except (ConflictError, ValidationError) as error:
+            raise_starlette_error(error)
+
+    @router.patch(
+        "/playback/devices/{device_id}",
+        response_model=PlaybackDeviceResponse,
+        summary="Update playback device details or pairing state",
+    )
+    def update_playback_device(
+        device_id: str,
+        body: PlaybackDeviceUpdate,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            return service.update_playback_device(
+                device_id, **body.model_dump(exclude_unset=True)
+            )
+        except (RecordNotFoundError, ConflictError, ValidationError) as error:
+            raise_starlette_error(error)
+
+    @router.delete(
+        "/playback/devices/{device_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        summary="Remove a playback device",
+    )
+    def delete_playback_device(
+        device_id: str,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            service.delete_playback_device(device_id)
+        except RecordNotFoundError as error:
+            raise_starlette_error(error)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.get(
         "/collection",

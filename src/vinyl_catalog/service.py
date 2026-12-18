@@ -696,6 +696,155 @@ class CatalogService:
     def delete_release(self, release_id: str) -> None:
         self._delete_record("release", "release_id", release_id, "Release")
 
+    # Playback devices
+
+    @staticmethod
+    def _device_state(record: Dict[str, object]) -> Dict[str, object]:
+        record["discovered"] = bool(record["discovered"])
+        record["home_assistant_paired"] = bool(record["home_assistant_paired"])
+        record["music_assistant_paired"] = bool(record["music_assistant_paired"])
+        record["enabled"] = bool(record["enabled"])
+        record["usable"] = (
+            record["enabled"]
+            and record["home_assistant_paired"]
+            and record["music_assistant_paired"]
+        )
+        if not record["discovered"]:
+            record["status"] = "missing"
+        elif not record["home_assistant_paired"]:
+            record["status"] = "discovered"
+        elif not record["music_assistant_paired"]:
+            record["status"] = "needs_music_assistant"
+        elif not record["enabled"]:
+            record["status"] = "disabled"
+        else:
+            record["status"] = "ready"
+        return record
+
+    def list_playback_devices(self) -> List[Dict[str, object]]:
+        rows = self.connection.execute(
+            """
+            SELECT * FROM playback_device
+            ORDER BY COALESCE(room_name, '') COLLATE NOCASE,
+                     name COLLATE NOCASE, device_id
+            """
+        ).fetchall()
+        return [self._device_state(dict(row)) for row in rows]
+
+    def create_playback_device(
+        self,
+        name: str,
+        *,
+        room_name: Optional[str] = None,
+        home_assistant_entity_id: Optional[str] = None,
+        music_assistant_player_id: Optional[str] = None,
+        discovery_source: str = "manual",
+        discovered: bool = True,
+        home_assistant_paired: bool = False,
+        music_assistant_paired: bool = False,
+        enabled: bool = True,
+        notes: Optional[str] = None,
+    ) -> Dict[str, object]:
+        if discovery_source not in {
+            "manual",
+            "home_assistant",
+            "music_assistant",
+        }:
+            raise ValidationError("discovery_source must be a supported source")
+        device_id = new_uuid()
+        now = utc_timestamp()
+        with self._atomic():
+            self._insert(
+                "playback_device",
+                {
+                    "device_id": device_id,
+                    "name": _required_text(name, "name"),
+                    "room_name": _optional_text(room_name, "room_name"),
+                    "home_assistant_entity_id": _optional_text(
+                        home_assistant_entity_id, "home_assistant_entity_id"
+                    ),
+                    "music_assistant_player_id": _optional_text(
+                        music_assistant_player_id, "music_assistant_player_id"
+                    ),
+                    "discovery_source": discovery_source,
+                    "discovered": _boolean_integer(discovered, "discovered"),
+                    "home_assistant_paired": _boolean_integer(
+                        home_assistant_paired, "home_assistant_paired"
+                    ),
+                    "music_assistant_paired": _boolean_integer(
+                        music_assistant_paired, "music_assistant_paired"
+                    ),
+                    "enabled": _boolean_integer(enabled, "enabled"),
+                    "notes": _optional_text(notes, "notes"),
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+        return self.get_playback_device(device_id)
+
+    def get_playback_device(self, device_id: str) -> Dict[str, object]:
+        record = self._get(
+            "playback_device", "device_id", device_id, "Playback device"
+        )
+        return self._device_state(record)
+
+    def update_playback_device(
+        self, device_id: str, **fields: object
+    ) -> Dict[str, object]:
+        allowed = (
+            "name",
+            "room_name",
+            "home_assistant_entity_id",
+            "music_assistant_player_id",
+            "discovery_source",
+            "discovered",
+            "home_assistant_paired",
+            "music_assistant_paired",
+            "enabled",
+            "notes",
+        )
+        self._reject_unknown_fields(fields, allowed)
+        if not fields:
+            return self.get_playback_device(device_id)
+        values = dict(fields)
+        if "name" in values:
+            values["name"] = _required_text(values["name"], "name")
+        self._check_nullable_fields(
+            values,
+            (
+                "room_name",
+                "home_assistant_entity_id",
+                "music_assistant_player_id",
+                "notes",
+            ),
+        )
+        if "discovery_source" in values and values["discovery_source"] not in {
+            "manual",
+            "home_assistant",
+            "music_assistant",
+        }:
+            raise ValidationError("discovery_source must be a supported source")
+        for field in (
+            "discovered",
+            "home_assistant_paired",
+            "music_assistant_paired",
+            "enabled",
+        ):
+            if field in values:
+                values[field] = _boolean_integer(values[field], field)
+        values["updated_at"] = utc_timestamp()
+        with self._atomic():
+            self._require_exists(
+                "playback_device", "device_id", device_id, "Playback device"
+            )
+            self._update("playback_device", "device_id", device_id, values)
+        return self.get_playback_device(device_id)
+
+    def delete_playback_device(self, device_id: str) -> None:
+        self._delete_record(
+            "playback_device", "device_id", device_id, "Playback device"
+        )
+
     # Location
 
     def list_locations(self) -> List[Dict[str, object]]:

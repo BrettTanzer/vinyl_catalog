@@ -107,7 +107,7 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(
             health.json(),
-            {"status": "ok", "database": "available", "schema_version": 5},
+            {"status": "ok", "database": "available", "schema_version": 6},
         )
 
         locations = self.client.get("/api/locations")
@@ -121,6 +121,48 @@ class CatalogAPITests(unittest.TestCase):
                 "On Loan",
             },
         )
+
+    def test_playback_devices_track_discovery_and_pairing_readiness(self):
+        discovered = self.client.post(
+            "/api/playback/devices",
+            json={
+                "name": "Guest Room Apple TV",
+                "room_name": "Guest Room",
+                "home_assistant_entity_id": "media_player.guest_room",
+                "discovery_source": "home_assistant",
+            },
+        )
+        self.assertEqual(discovered.status_code, 201, discovered.text)
+        device = discovered.json()
+        self.assertEqual(device["status"], "discovered")
+        self.assertFalse(device["usable"])
+
+        ha_paired = self.client.patch(
+            f"/api/playback/devices/{device['device_id']}",
+            json={"home_assistant_paired": True},
+        ).json()
+        self.assertEqual(ha_paired["status"], "needs_music_assistant")
+        self.assertFalse(ha_paired["usable"])
+
+        ready = self.client.patch(
+            f"/api/playback/devices/{device['device_id']}",
+            json={
+                "music_assistant_paired": True,
+                "music_assistant_player_id": "guest-room-player",
+            },
+        ).json()
+        self.assertEqual(ready["status"], "ready")
+        self.assertTrue(ready["usable"])
+
+        listed = self.client.get("/api/playback/devices").json()
+        self.assertEqual([item["name"] for item in listed], ["Guest Room Apple TV"])
+        self.assertEqual(
+            self.client.delete(
+                f"/api/playback/devices/{device['device_id']}"
+            ).status_code,
+            204,
+        )
+        self.assertEqual(self.client.get("/api/playback/devices").json(), [])
 
     def test_playback_selection_tracks_live_record_and_clears_on_deletion(self):
         self.assertIsNone(self.client.get("/api/playback/selection").json()["record"])
