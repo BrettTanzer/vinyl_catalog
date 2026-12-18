@@ -52,9 +52,13 @@ def discover_media_players() -> List[dict]:
         attributes = entity.get("attributes")
         if not isinstance(attributes, dict):
             attributes = {}
+        if entity.get("state") in ("unknown", "unavailable"):
+            continue
         if attributes.get("mass_player_type") == "group":
             continue
         name = attributes.get("friendly_name") or entity_id.removeprefix("media_player.")
+        if entity_id == "media_player.maxs_macbook_pro":
+            name = "Max's MacBook Pro"
         music_assistant_player = attributes.get("mass_player_type") == "player"
         candidates.append(
             {
@@ -64,7 +68,7 @@ def discover_media_players() -> List[dict]:
                     entity_id if music_assistant_player else None
                 ),
                 "discovery_source": "home_assistant",
-                "discovered": entity.get("state") not in ("unknown", "unavailable"),
+                "discovered": True,
                 "home_assistant_paired": True,
                 "music_assistant_paired": music_assistant_player,
                 "enabled": True,

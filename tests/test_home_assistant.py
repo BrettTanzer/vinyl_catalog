@@ -27,6 +27,11 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
                     "mass_player_type": "player",
                 },
             },
+            {
+                "entity_id": "media_player.jennys_macbook_air",
+                "state": "unavailable",
+                "attributes": {"friendly_name": "Jenny's MacBook Air"},
+            },
         ]
 
         from unittest.mock import patch
