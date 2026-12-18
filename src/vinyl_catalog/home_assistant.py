@@ -47,6 +47,8 @@ def discover_media_players() -> List[dict]:
         entity_id = entity.get("entity_id")
         if not isinstance(entity_id, str) or not entity_id.startswith("media_player."):
             continue
+        if entity_id.startswith("media_player.owntone_"):
+            continue
         attributes = entity.get("attributes")
         if not isinstance(attributes, dict):
             attributes = {}

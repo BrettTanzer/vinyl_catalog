@@ -785,6 +785,13 @@ class CatalogService:
     def sync_playback_devices(
         self, discovered_devices: Sequence[Mapping[str, object]]
     ) -> List[Dict[str, object]]:
+        with self._atomic():
+            self.connection.execute(
+                """
+                DELETE FROM playback_device
+                WHERE home_assistant_entity_id LIKE 'media_player.owntone_%'
+                """
+            )
         for discovered in discovered_devices:
             entity_id = discovered.get("home_assistant_entity_id")
             if not isinstance(entity_id, str) or not entity_id:

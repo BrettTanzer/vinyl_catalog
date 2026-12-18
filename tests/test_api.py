@@ -204,6 +204,23 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(len(self.client.get("/api/playback/devices").json()), 2)
 
+        own_tone = self.client.post(
+            "/api/playback/devices",
+            json={
+                "name": "OwnTone output (Bedroom)",
+                "home_assistant_entity_id": "media_player.owntone_output_bedroom",
+            },
+        )
+        self.assertEqual(own_tone.status_code, 201)
+        self.client.post("/api/playback/devices/discover")
+        self.assertNotIn(
+            "media_player.owntone_output_bedroom",
+            {
+                device["home_assistant_entity_id"]
+                for device in self.client.get("/api/playback/devices").json()
+            },
+        )
+
     def test_playback_selection_tracks_live_record_and_clears_on_deletion(self):
         self.assertIsNone(self.client.get("/api/playback/selection").json()["record"])
         album, release = self._create_album_release()
