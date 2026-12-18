@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import mock_open, patch
+from unittest.mock import Mock, mock_open, patch
 from urllib.error import URLError
 
 
@@ -197,6 +197,15 @@ class TurntableMetadataTests(unittest.TestCase):
                 release.set()
                 worker.join(2)
         self.assertFalse(worker.is_alive())
+
+    def test_listener_state_poll_is_responsive_after_runout_resume(self):
+        stop = Mock()
+        stop.is_set.side_effect = [False, True]
+
+        with patch.object(proxy, "listener_track", return_value=None):
+            proxy.poll_listener(stop)
+
+        stop.wait.assert_called_once_with(1)
 
     def test_synthetic_stream_retains_audio_and_inserts_metadata(self):
         source = io.BytesIO(b"a" * proxy.META_INTERVAL + b"tail")
