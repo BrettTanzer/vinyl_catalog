@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import hashlib
 from pathlib import Path
 from typing import Annotated, Iterator, Literal, Optional, Union
 from uuid import uuid4
@@ -1872,6 +1873,18 @@ def create_app(
             )
         image_directory = data_directory / "images"
         image_directory.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(image).digest()
+        for existing in service.list_images("album", album_id):
+            local_ref = existing.get("local_file_ref")
+            if not isinstance(local_ref, str) or not local_ref:
+                continue
+            existing_path = (data_directory / local_ref).resolve()
+            if existing_path.parent != image_directory.resolve() or not existing_path.is_file():
+                continue
+            if hashlib.sha256(existing_path.read_bytes()).digest() == digest:
+                if is_primary and not existing["is_primary"]:
+                    return service.set_primary_image(existing["image_id"])
+                return existing
         filename = f"{uuid4()}{extension}"
         image_path = image_directory / filename
         image_path.write_bytes(image)

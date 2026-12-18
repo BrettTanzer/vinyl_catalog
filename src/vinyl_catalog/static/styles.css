@@ -454,8 +454,18 @@ textarea { resize: vertical; }
 .cover-choice img {
   width: 100%;
   aspect-ratio: 1;
-  object-fit: cover;
+  object-fit: contain;
+  background: var(--bg);
   border-radius: 8px;
+}
+
+.cover-upload-preview {
+  width: min(100%, 320px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 .cover-choice p {
@@ -486,7 +496,7 @@ textarea { resize: vertical; }
   height: 72px;
   place-items: center;
   border-radius: 8px;
-  object-fit: cover;
+  object-fit: contain;
   background: var(--bg);
 }
 

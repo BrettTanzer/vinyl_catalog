@@ -544,6 +544,18 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(invalid.status_code, 415)
 
+        duplicate = self.client.post(
+            f"/api/albums/{album['album_id']}/images/upload",
+            content=png,
+            headers={"content-type": "image/png"},
+        )
+        self.assertEqual(duplicate.status_code, 201, duplicate.text)
+        self.assertEqual(duplicate.json()["image_id"], image["image_id"])
+        self.assertEqual(
+            len(self.client.get(f"/api/albums/{album['album_id']}/images").json()),
+            1,
+        )
+
     def test_search_supports_vinyl_album_artist_and_identifier(self):
         artist = self.client.post(
             "/api/artists", json={"canonical_name": "Search Artist", "artist_type": "person"}

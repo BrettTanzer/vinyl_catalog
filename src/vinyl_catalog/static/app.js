@@ -191,6 +191,30 @@ async function apiRequest(path, options = {}, timeoutMs = 20000) {
   }
 }
 
+async function prepareCoverUpload(file) {
+  if (!file.type.startsWith("image/")) return file;
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1) {
+    bitmap.close();
+    return file;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => blob ? resolve(blob) : reject(new Error("Could not prepare the image.")),
+      type,
+      0.9,
+    );
+  });
+}
+
 function goToStep(step) {
   const allowed = ["collection", "find", "candidates", "copy", "complete", "record"];
   if (!allowed.includes(step)) return;
@@ -1090,8 +1114,8 @@ function renderCoverPicker(record, container) {
     return Boolean(catalogImageUrl(image));
   });
   const images = [
-    ...uniqueImages.filter((image) => image.external_url).slice(0, 10),
     ...uniqueImages.filter((image) => !image.external_url),
+    ...uniqueImages.filter((image) => image.external_url).slice(0, 10),
   ];
 
   const section = document.createElement("section");
@@ -1150,6 +1174,31 @@ function renderCoverPicker(record, container) {
       }
     });
     choice.appendChild(select);
+    if (cover.local_file_ref) {
+      const remove = safeText(choice, "button", "Remove upload", "danger-button");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm("Remove this uploaded cover from the catalog?")) return;
+        clearError();
+        remove.disabled = true;
+        setStatus("Removing uploaded cover...", true);
+        try {
+          await apiRequest(`/api/images/${encodeURIComponent(cover.image_id)}`, {
+            method: "DELETE",
+          });
+          const refreshed = await apiRequest(
+            `/api/records/${encodeURIComponent(record.copy.vinyl_id)}`,
+          );
+          state.collection = await apiRequest("/api/collection");
+          renderRecord(refreshed);
+          setStatus("Uploaded cover removed.");
+        } catch (error) {
+          showError(error.message, error.code);
+          remove.disabled = false;
+          setStatus("");
+        }
+      });
+    }
     choices.appendChild(choice);
   });
   section.appendChild(choices);
@@ -1168,12 +1217,19 @@ function renderCoverPicker(record, container) {
     upload.disabled = true;
     setStatus("Uploading cover image...", true);
     try {
+      const prepared = await prepareCoverUpload(file);
+      const preview = document.createElement("img");
+      preview.className = "cover-upload-preview";
+      preview.src = URL.createObjectURL(prepared);
+      preview.alt = `Upload preview for ${record.album?.title || "record"}`;
+      preview.addEventListener("load", () => URL.revokeObjectURL(preview.src), { once: true });
+      upload.before(preview);
       await apiRequest(
         `/api/albums/${encodeURIComponent(record.album.album_id)}/images/upload`,
         {
           method: "POST",
-          body: file,
-          headers: { "Content-Type": file.type },
+          body: prepared,
+          headers: { "Content-Type": prepared.type },
         },
       );
       const refreshed = await apiRequest(
