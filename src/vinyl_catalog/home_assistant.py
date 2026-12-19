@@ -97,20 +97,29 @@ def set_homeview_group(entity_id: str, joined: bool) -> None:
         raise HomeAssistantDiscoveryError(
             "Home Assistant grouping is not available outside the add-on."
         )
+    bedroom_pair_ids = [
+        "media_player.living_room_living_room_2_2",
+        "media_player.living_room_living_room_dual",
+    ]
+    entity_ids = bedroom_pair_ids if entity_id in bedroom_pair_ids else [entity_id]
     if joined:
         _websocket_call_service(
             token,
             "media_player",
             "join",
             {"entity_id": "media_player.living_room_homeview"},
-            {"group_members": [entity_id]},
+            {"group_members": entity_ids},
         )
     else:
+        for member_id in entity_ids:
+            _websocket_call_service(
+                token,
+                "media_player",
+                "unjoin",
+                {"entity_id": member_id},
+            )
         _websocket_call_service(
-            token,
-            "media_player",
-            "unjoin",
-            {"entity_id": entity_id},
+            token, "script", "turntable_restore_group_queues", {}, {"members": entity_ids}
         )
 
 def _device_kind(name: str, manufacturer: str, model: str) -> str:
@@ -239,4 +248,38 @@ def discover_media_players() -> List[dict]:
             player for player in matches if player["music_assistant_paired"]
         ]
         players.extend(music_assistant or matches)
+
+    bedroom_pair_ids = {
+        "media_player.living_room_living_room_2_2",
+        "media_player.living_room_living_room_dual",
+    }
+    bedroom_pair = [
+        player
+        for player in players
+        if player["home_assistant_entity_id"] in bedroom_pair_ids
+    ]
+    if bedroom_pair:
+        paired = bedroom_pair[0].copy()
+        paired["name"] = "Bedroom HomePods"
+        paired["home_assistant_entity_id"] = next(
+            player["home_assistant_entity_id"]
+            for player in bedroom_pair
+            if player["home_assistant_entity_id"]
+            == "media_player.living_room_living_room_2_2"
+        )
+        paired["music_assistant_player_id"] = (
+            paired["home_assistant_entity_id"]
+        )
+        paired["member_entity_ids"] = [
+            player["home_assistant_entity_id"] for player in bedroom_pair
+        ]
+        paired["in_homeview_group"] = all(
+            player["in_homeview_group"] for player in bedroom_pair
+        )
+        players = [
+            player
+            for player in players
+            if player["home_assistant_entity_id"] not in bedroom_pair_ids
+        ]
+        players.append(paired)
     return players

@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from vinyl_catalog.home_assistant import discover_media_players
 
@@ -34,7 +35,7 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
             },
         ]
 
-        from unittest.mock import patch
+
 
         registry_entities = [
             {"entity_id": "media_player.bedroom_bedroom", "device_id": "bedroom"},
@@ -64,6 +65,42 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(players[0]["device_type"], "apple_tv")
         self.assertEqual(players[0]["manufacturer"], "Apple")
+
+    def test_bedroom_homepods_are_one_stereo_player(self):
+        states = [
+            {
+                "entity_id": entity_id,
+                "state": "idle",
+                "attributes": {
+                    "friendly_name": name,
+                    "mass_player_type": "player",
+                },
+            }
+            for entity_id, name in (
+                ("media_player.living_room_living_room_2_2", "Bedroom 1"),
+                ("media_player.living_room_living_room_dual", "Bedroom 1 (2)"),
+            )
+        ]
+        with patch(
+            "vinyl_catalog.home_assistant._websocket_lists",
+            return_value=([], []),
+        ), patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value = type(
+                "Response",
+                (),
+                {"read": lambda self: __import__("json").dumps(states).encode()},
+            )()
+            with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "token"}):
+                players = discover_media_players()
+        self.assertEqual(len(players), 1)
+        self.assertEqual(players[0]["name"], "Bedroom HomePods")
+        self.assertEqual(
+            set(players[0]["member_entity_ids"]),
+            {
+                "media_player.living_room_living_room_2_2",
+                "media_player.living_room_living_room_dual",
+            },
+        )
 
 
 if __name__ == "__main__":
