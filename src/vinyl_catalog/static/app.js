@@ -1374,10 +1374,11 @@ async function proposeGeminiDurations(record, button, statusElement) {
       const list = document.createElement("ul");
       list.className = "record-list";
       proposal.tracks.forEach((track) => {
+        const note = track.notes ? ` — ${track.notes}` : "";
         safeText(
           list,
           "li",
-          `${track.title}: ${formatDuration(track.duration_ms)} (${track.confidence || "unknown"} confidence)${track.source_url ? ` — ${track.source_url}` : ""}`,
+          `${track.title}: ${formatDuration(track.duration_ms)} (${track.confidence || "unknown"} confidence)${note}`,
         );
       });
       panel.appendChild(list);

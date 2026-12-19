@@ -109,6 +109,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("No durations or pressing data were changed.", javascript)
         self.assertIn("Ask Gemini for reviewed timings", javascript)
         self.assertIn("Apply reviewed timings", javascript)
+        self.assertNotIn("track.source_url ? ` — ${track.source_url}` : \"\"", javascript)
         self.assertIn("/durations/musicbrainz", javascript)
         self.assertIn("Delete copy", javascript)
         self.assertIn("Select for playback", javascript)
