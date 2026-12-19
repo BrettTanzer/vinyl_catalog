@@ -891,6 +891,10 @@ textarea { resize: vertical; }
   font-size: 0.7rem;
 }
 
+.device-card .device-room-label {
+  color: var(--accent);
+}
+
 .device-detail-view > .secondary-button {
   margin-bottom: 12px;
 }

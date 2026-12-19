@@ -72,6 +72,42 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
         self.assertEqual(players[0]["manufacturer"], "Apple")
         self.assertEqual(players[0]["room_name"], "Bedroom")
 
+    def test_room_fallback_uses_entity_and_friendly_name(self):
+        states = [
+            {
+                "entity_id": "media_player.living_room_webos_tv_oled65g1pua",
+                "state": "idle",
+                "attributes": {
+                    "friendly_name": "[LG] webOS TV OLED65G1PUA",
+                    "mass_player_type": "player",
+                },
+            },
+            {
+                "entity_id": "media_player.maxs_macbook_pro",
+                "state": "idle",
+                "attributes": {
+                    "friendly_name": "Max's MacBook Pro",
+                    "mass_player_type": "player",
+                },
+            },
+        ]
+        with patch(
+            "vinyl_catalog.home_assistant._websocket_lists",
+            return_value=([], [], []),
+        ), patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value = type(
+                "Response",
+                (),
+                {"read": lambda self: __import__("json").dumps(states).encode()},
+            )()
+            with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "token"}):
+                players = discover_media_players()
+
+        self.assertEqual(
+            {player["room_name"] for player in players},
+            {"Living Room", "Office"},
+        )
+
     def test_bedroom_homepods_are_one_stereo_player(self):
         states = [
             {
