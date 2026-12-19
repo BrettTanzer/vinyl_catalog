@@ -1797,28 +1797,19 @@ function renderRecord(record) {
         const item = document.createElement("li");
         item.className = "track-item";
         list.appendChild(item);
-        safeText(item, "span", `${track.position}. ${track.title}`, "track-title");
+        const trackDuration = formatDuration(
+          track.verified_duration_ms ??
+            track.catalog_duration_ms ??
+            track.printed_duration_ms,
+        );
+        safeText(
+          item,
+          "span",
+          `${track.position}. ${track.title}${trackDuration ? ` (${trackDuration})` : ""}`,
+          "track-title",
+        );
 
         const details = [];
-        const catalogSource =
-          track.catalog_duration_source === "musicbrainz"
-            ? "MusicBrainz"
-            : track.catalog_duration_source === "gemini_reviewed"
-              ? "Gemini reviewed"
-            : track.catalog_duration_source === "discogs"
-              ? "Discogs"
-              : null;
-        [
-          ["Printed", track.printed_duration_ms],
-          [
-            catalogSource ? `Catalog (${catalogSource})` : "Catalog",
-            track.catalog_duration_ms,
-          ],
-          ["Verified", track.verified_duration_ms],
-        ].forEach(([label, value]) => {
-          const duration = formatDuration(value);
-          if (duration) details.push(`${label}: ${duration}`);
-        });
         if (track.transition_type || track.transition_notes) {
           if (track.transition_type) {
             const transition = track.transition_type.replace(/_/g, " ");
