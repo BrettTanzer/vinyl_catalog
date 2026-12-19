@@ -27,6 +27,7 @@ class FrontendContractTests(unittest.TestCase):
             "no-store, no-cache, must-revalidate",
         )
         self.assertIn("Moxy Vinyl Catalog", entry.text)
+        self.assertIn('name="theme-color" content="#0d173e"', entry.text)
         self.assertIn("© 2026 MoxyAI LLC", entry.text)
 
         catalog = self.client.get("/catalog")
@@ -39,6 +40,8 @@ class FrontendContractTests(unittest.TestCase):
             css.headers["cache-control"],
             "no-store, no-cache, must-revalidate",
         )
+        self.assertIn("--accent-cool: #4cc9ff", css.text)
+        self.assertIn("linear-gradient(120deg, var(--accent), var(--accent-strong))", css.text)
 
         javascript = self.client.get("/static/app.js")
         self.assertEqual(javascript.status_code, 200)
@@ -210,7 +213,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("overflow-y: auto", css)
         self.assertIn("scrollbar-width: none", css)
         self.assertIn("overflow-x: hidden", css)
-        self.assertIn("--accent: #c9ef81", css)
+        self.assertIn("--accent: #ff5870", css)
 
     def test_record_detail_sections_and_track_metadata(self):
         javascript = self.client.get("/static/app.js").text
