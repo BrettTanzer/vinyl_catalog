@@ -107,7 +107,7 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(
             health.json(),
-            {"status": "ok", "database": "available", "schema_version": 7},
+            {"status": "ok", "database": "available", "schema_version": 8},
         )
 
         locations = self.client.get("/api/locations")
@@ -204,6 +204,28 @@ class CatalogAPITests(unittest.TestCase):
         )
         self.assertEqual(len(self.client.get("/api/playback/devices").json()), 2)
 
+        saved = self.client.put(
+            "/api/playback/device-queues",
+            json={
+                "entity_id": "media_player.bedroom_bedroom",
+                "queue_state": {
+                    "media_ids": ["spotify://track/example"],
+                    "elapsed_time": 42,
+                    "state": "playing",
+                },
+            },
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(
+            self.client.get("/api/playback/device-queues").json()["queues"],
+            {
+                "media_player.bedroom_bedroom": {
+                    "media_ids": ["spotify://track/example"],
+                    "elapsed_time": 42,
+                    "state": "playing",
+                }
+            },
+        )
         own_tone = self.client.post(
             "/api/playback/devices",
             json={

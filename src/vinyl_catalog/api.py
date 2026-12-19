@@ -205,6 +205,15 @@ class PlaybackDeviceResponse(ResponseModel):
     updated_at: str
 
 
+class PlaybackQueueUpdate(RequestModel):
+    entity_id: str
+    queue_state: dict[str, object]
+
+
+class PlaybackQueuesResponse(ResponseModel):
+    queues: dict[str, dict[str, object]]
+
+
 class ArtistAliasCreate(RequestModel):
     alias_name: str
 
@@ -1269,6 +1278,28 @@ def create_app(
         except RecordNotFoundError as error:
             raise_starlette_error(error)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @router.put(
+        "/playback/device-queues",
+        summary="Save a player's independent queue state",
+    )
+    def save_playback_queue(
+        body: PlaybackQueueUpdate,
+        service: CatalogService = service_dep,
+    ):
+        try:
+            service.save_playback_queue(body.entity_id, body.queue_state)
+        except RecordNotFoundError as error:
+            raise_starlette_error(error)
+        return {"saved": True}
+
+    @router.get(
+        "/playback/device-queues",
+        response_model=PlaybackQueuesResponse,
+        summary="List saved independent player queues",
+    )
+    def playback_queues(service: CatalogService = service_dep):
+        return {"queues": service.list_playback_queues()}
 
     @router.get(
         "/collection",

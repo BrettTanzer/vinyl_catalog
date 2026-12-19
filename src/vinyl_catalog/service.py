@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime
+import json
 import math
 import re
 import sqlite3
@@ -916,6 +917,52 @@ class CatalogService:
         self._delete_record(
             "playback_device", "device_id", device_id, "Playback device"
         )
+
+    def save_playback_queue(
+        self, entity_id: str, queue_state: Mapping[str, object]
+    ) -> Dict[str, object]:
+        row = self.connection.execute(
+            """
+            SELECT device_id FROM playback_device
+            WHERE home_assistant_entity_id = ?
+            """,
+            (entity_id,),
+        ).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"Playback device not found: {entity_id}")
+        encoded = json.dumps(queue_state, separators=(",", ":"), sort_keys=True)
+        with self._atomic():
+            self._update(
+                "playback_device",
+                "device_id",
+                row["device_id"],
+                {"queue_state": encoded, "updated_at": utc_timestamp()},
+            )
+        return self.get_playback_device(row["device_id"])
+
+    def list_playback_queues(self) -> Dict[str, Dict[str, object]]:
+        rows = self.connection.execute(
+            """
+            SELECT home_assistant_entity_id, queue_state
+            FROM playback_device
+            WHERE home_assistant_entity_id IS NOT NULL
+              AND queue_state IS NOT NULL
+            """
+        ).fetchall()
+        queues = {}
+        for row in rows:
+            try:
+                state = json.loads(row["queue_state"])
+            except (TypeError, json.JSONDecodeError) as error:
+                raise CatalogError(
+                    f"Saved queue is invalid for {row['home_assistant_entity_id']}"
+                ) from error
+            if not isinstance(state, dict):
+                raise CatalogError(
+                    f"Saved queue is invalid for {row['home_assistant_entity_id']}"
+                )
+            queues[row["home_assistant_entity_id"]] = state
+        return queues
 
     # Location
 
