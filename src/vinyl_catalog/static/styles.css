@@ -534,6 +534,40 @@ textarea { resize: vertical; }
 }
 
 .device-list { display: grid; gap: 10px; margin-top: 12px; }
+.device-card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 4px 12px;
+}
+.device-card > :not(.device-icon) { grid-column: 2; }
+.device-icon {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+.device-icon svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.device-kind { margin: 2px 0; color: var(--muted); font-weight: 700; }
+.device-details {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.device-details summary { cursor: pointer; font-weight: 800; }
+.device-details .card-actions { margin-top: 8px; }
 .device-card-heading {
   display: flex;
   align-items: start;

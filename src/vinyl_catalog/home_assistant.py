@@ -6,9 +6,66 @@ from typing import List
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-
 class HomeAssistantDiscoveryError(Exception):
     """Home Assistant discovery could not be completed."""
+
+
+def _websocket_lists(token: str) -> tuple[list[dict], list[dict]]:
+    from websocket import create_connection
+
+    socket = create_connection(
+        "ws://supervisor/core/api/websocket",
+        timeout=10,
+        header=[f"Authorization: Bearer {token}"],
+    )
+    try:
+        auth = json.loads(socket.recv())
+        if auth.get("type") != "auth_required":
+            raise HomeAssistantDiscoveryError(
+                "Home Assistant registry discovery did not request authentication."
+            )
+        socket.send(json.dumps({"type": "auth", "access_token": token}))
+        result = json.loads(socket.recv())
+        if result.get("type") != "auth_ok":
+            raise HomeAssistantDiscoveryError(
+                "Home Assistant registry discovery authentication failed."
+            )
+        results = {}
+        for command_id, command in (
+            (1, "config/entity_registry/list"),
+            (2, "config/device_registry/list"),
+        ):
+            socket.send(json.dumps({"id": command_id, "type": command}))
+            response = json.loads(socket.recv())
+            if not response.get("success") or not isinstance(response.get("result"), list):
+                raise HomeAssistantDiscoveryError(
+                    f"Home Assistant registry command {command} failed."
+                )
+            results[command_id] = response["result"]
+        return results[1], results[2]
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        raise HomeAssistantDiscoveryError(
+            "Home Assistant registry discovery failed."
+        ) from error
+    finally:
+        socket.close()
+
+
+def _device_kind(name: str, manufacturer: str, model: str) -> str:
+    text = " ".join((name, manufacturer, model)).casefold()
+    if "homeview" in text:
+        return "homeview"
+    if "homepod" in text:
+        return "homepod"
+    if "apple tv" in text:
+        return "apple_tv"
+    if "macbook" in text or "mac (" in text or "imac" in text:
+        return "computer"
+    if "soundbar" in text or "sound bar" in text:
+        return "soundbar"
+    if any(value in text for value in ("webos", "television", "tv ", " tv", "oled", "ut8")):
+        return "television"
+    return "speaker"
 
 
 def discover_media_players() -> List[dict]:
@@ -40,6 +97,18 @@ def discover_media_players() -> List[dict]:
             "Home Assistant device discovery returned malformed data."
         )
 
+    registry_entities, registry_devices = _websocket_lists(token)
+    entity_devices = {
+        entity.get("entity_id"): entity.get("device_id")
+        for entity in registry_entities
+        if isinstance(entity, dict)
+    }
+    devices = {
+        device.get("id"): device
+        for device in registry_devices
+        if isinstance(device, dict)
+    }
+
     candidates = []
     for entity in payload:
         if not isinstance(entity, dict):
@@ -59,6 +128,9 @@ def discover_media_players() -> List[dict]:
         name = attributes.get("friendly_name") or entity_id.removeprefix("media_player.")
         if entity_id == "media_player.maxs_macbook_pro":
             name = "Max's MacBook Pro"
+        device = devices.get(entity_devices.get(entity_id), {})
+        manufacturer = str(device.get("manufacturer") or "")
+        model = str(device.get("model") or "")
         music_assistant_player = attributes.get("mass_player_type") == "player"
         candidates.append(
             {
@@ -72,6 +144,9 @@ def discover_media_players() -> List[dict]:
                 "home_assistant_paired": True,
                 "music_assistant_paired": music_assistant_player,
                 "enabled": True,
+                "device_type": _device_kind(str(name), manufacturer, model),
+                "manufacturer": manufacturer or None,
+                "model": model or None,
                 "notes": (
                     "Ready in Home Assistant and Music Assistant."
                     if music_assistant_player

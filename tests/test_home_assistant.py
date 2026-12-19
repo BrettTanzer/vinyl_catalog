@@ -36,7 +36,20 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
 
         from unittest.mock import patch
 
-        with patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
+        registry_entities = [
+            {"entity_id": "media_player.bedroom_bedroom", "device_id": "bedroom"},
+        ]
+        registry_devices = [
+            {
+                "id": "bedroom",
+                "manufacturer": "Apple",
+                "model": "Apple TV 4K Gen2",
+            },
+        ]
+        with patch(
+            "vinyl_catalog.home_assistant._websocket_lists",
+            return_value=(registry_entities, registry_devices),
+        ), patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value = type(
                 "Response",
                 (),
@@ -49,6 +62,8 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
             [player["home_assistant_entity_id"] for player in players],
             ["media_player.bedroom_bedroom"],
         )
+        self.assertEqual(players[0]["device_type"], "apple_tv")
+        self.assertEqual(players[0]["manufacturer"], "Apple")
 
 
 if __name__ == "__main__":

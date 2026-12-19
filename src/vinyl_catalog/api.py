@@ -160,6 +160,9 @@ class PlaybackDeviceCreate(RequestModel):
     home_assistant_paired: StrictBool = False
     music_assistant_paired: StrictBool = False
     enabled: StrictBool = True
+    device_type: Optional[str] = None
+    manufacturer: Optional[str] = None
+    model: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -173,6 +176,9 @@ class PlaybackDeviceUpdate(RequestModel):
     home_assistant_paired: Optional[StrictBool] = None
     music_assistant_paired: Optional[StrictBool] = None
     enabled: Optional[StrictBool] = None
+    device_type: Optional[str] = None
+    manufacturer: Optional[str] = None
+    model: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -191,6 +197,9 @@ class PlaybackDeviceResponse(ResponseModel):
     status: Literal[
         "missing", "discovered", "needs_music_assistant", "disabled", "ready"
     ]
+    device_type: Optional[str] = None
+    manufacturer: Optional[str] = None
+    model: Optional[str] = None
     notes: Optional[str] = None
     created_at: str
     updated_at: str

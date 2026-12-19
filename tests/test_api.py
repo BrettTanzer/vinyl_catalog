@@ -107,7 +107,7 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(health.status_code, 200)
         self.assertEqual(
             health.json(),
-            {"status": "ok", "database": "available", "schema_version": 6},
+            {"status": "ok", "database": "available", "schema_version": 7},
         )
 
         locations = self.client.get("/api/locations")

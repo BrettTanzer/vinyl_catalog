@@ -981,6 +981,46 @@ function addDeviceToggle(actions, device, field, label) {
   return button;
 }
 
+function deviceIcon(type) {
+  const shapes = {
+    television: [["rect", {x: 3, y: 4, width: 18, height: 13, rx: 2}], ["path", {d: "M8 21h8M12 17v4"}]],
+    apple_tv: [["rect", {x: 5, y: 3, width: 14, height: 14, rx: 3}], ["path", {d: "M9 21h6"}]],
+    homepod: [["ellipse", {cx: 12, cy: 5, rx: 7, ry: 3}], ["path", {d: "M5 5v14c0 1.7 14 1.7 14 0V5M8 10h8M8 14h8"}]],
+    soundbar: [["rect", {x: 2, y: 8, width: 20, height: 8, rx: 3}], ["path", {d: "M6 12h.01M10 12h.01M14 12h.01M18 12h.01"}]],
+    computer: [["rect", {x: 3, y: 4, width: 18, height: 13, rx: 2}], ["path", {d: "M2 21h20M9 17v4M15 17v4"}]],
+    homeview: [["rect", {x: 4, y: 4, width: 16, height: 15, rx: 3}], ["circle", {cx: 12, cy: 11.5, r: 4}], ["path", {d: "M8 21h8"}]],
+    speaker: [["rect", {x: 6, y: 3, width: 12, height: 18, rx: 3}], ["circle", {cx: 12, cy: 14, r: 3}], ["path", {d: "M10 7h4"}]],
+  };
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  (shapes[type] || shapes.speaker).forEach(([tag, attributes]) => {
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.entries(attributes).forEach(([name, value]) => {
+      shape.setAttribute(name, String(value));
+    });
+    icon.appendChild(shape);
+  });
+  return icon;
+}
+
+function deviceKindLabel(device) {
+  if (device.device_type === "television") {
+    const brand = (device.manufacturer || "Unknown brand")
+      .replace(/ electronics$/i, "")
+      .replace(/^\\[?LG\\]?$/i, "LG");
+    return `${brand} Television`;
+  }
+  return {
+    apple_tv: "Apple TV",
+    homepod: "HomePod Mini",
+    soundbar: "Soundbar",
+    computer: "Computer",
+    homeview: "HomeView player",
+    speaker: "Speaker",
+  }[device.device_type] || device.device_type || "Media player";
+}
+
 function renderDevices() {
   const results = document.querySelector("#device-results");
   results.replaceChildren();
@@ -990,6 +1030,10 @@ function renderDevices() {
   state.devices.forEach((device) => {
     const card = document.createElement("article");
     card.className = "device-card";
+    const icon = document.createElement("div");
+    icon.className = `device-icon device-icon-${device.device_type || "speaker"}`;
+    icon.appendChild(deviceIcon(device.device_type));
+    card.appendChild(icon);
     const heading = document.createElement("div");
     heading.className = "device-card-heading";
     safeText(heading, "h3", device.name);
@@ -1000,20 +1044,19 @@ function renderDevices() {
       `device-status device-status-${device.status}`,
     );
     card.appendChild(heading);
-    safeText(card, "p", `Room: ${device.room_name || "Not set"}`, "metadata");
-    safeText(
-      card,
-      "p",
-      `Home Assistant: ${device.home_assistant_entity_id || "Not paired or not linked"}`,
-      "metadata",
-    );
-    safeText(
-      card,
-      "p",
-      `Music Assistant: ${device.music_assistant_player_id || "Not paired or not linked"}`,
-      "metadata",
-    );
-    if (device.notes) safeText(card, "p", device.notes);
+    safeText(card, "p", deviceKindLabel(device), "device-kind");
+    if (device.room_name) safeText(card, "p", `Room: ${device.room_name}`, "metadata");
+    const details = document.createElement("details");
+    details.className = "device-details";
+    safeText(details, "summary", "Details and pairing");
+    safeText(details, "p", `Type: ${deviceKindLabel(device)}`, "metadata");
+    if (device.manufacturer) safeText(details, "p", `Brand: ${device.manufacturer}`, "metadata");
+    if (device.model && device.device_type !== "television") {
+      safeText(details, "p", `Model: ${device.model}`, "metadata");
+    }
+    safeText(details, "p", `Home Assistant: ${device.home_assistant_entity_id || "Not linked"}`, "metadata");
+    safeText(details, "p", `Music Assistant: ${device.music_assistant_player_id || "Not linked"}`, "metadata");
+    if (device.notes) safeText(details, "p", device.notes);
     const actions = document.createElement("div");
     actions.className = "card-actions";
     addDeviceToggle(actions, device, "discovered", "Discovered");
@@ -1023,7 +1066,8 @@ function renderDevices() {
     const remove = safeText(actions, "button", "Remove", "danger-button");
     remove.type = "button";
     remove.addEventListener("click", () => deletePlaybackDevice(device));
-    card.appendChild(actions);
+    details.appendChild(actions);
+    card.appendChild(details);
     results.appendChild(card);
   });
 }

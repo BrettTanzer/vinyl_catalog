@@ -743,6 +743,9 @@ class CatalogService:
         home_assistant_paired: bool = False,
         music_assistant_paired: bool = False,
         enabled: bool = True,
+        device_type: Optional[str] = None,
+        manufacturer: Optional[str] = None,
+        model: Optional[str] = None,
         notes: Optional[str] = None,
     ) -> Dict[str, object]:
         if discovery_source not in {
@@ -775,6 +778,9 @@ class CatalogService:
                         music_assistant_paired, "music_assistant_paired"
                     ),
                     "enabled": _boolean_integer(enabled, "enabled"),
+                    "device_type": _optional_text(device_type, "device_type"),
+                    "manufacturer": _optional_text(manufacturer, "manufacturer"),
+                    "model": _optional_text(model, "model"),
                     "notes": _optional_text(notes, "notes"),
                     "created_at": now,
                     "updated_at": now,
@@ -830,6 +836,9 @@ class CatalogService:
                     "discovered",
                     "home_assistant_paired",
                     "music_assistant_paired",
+                    "device_type",
+                    "manufacturer",
+                    "model",
                     "notes",
                 }
             }
@@ -858,6 +867,9 @@ class CatalogService:
             "home_assistant_paired",
             "music_assistant_paired",
             "enabled",
+            "device_type",
+            "manufacturer",
+            "model",
             "notes",
         )
         self._reject_unknown_fields(fields, allowed)
@@ -872,6 +884,9 @@ class CatalogService:
                 "room_name",
                 "home_assistant_entity_id",
                 "music_assistant_player_id",
+                "device_type",
+                "manufacturer",
+                "model",
                 "notes",
             ),
         )

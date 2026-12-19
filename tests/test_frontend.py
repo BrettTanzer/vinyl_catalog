@@ -66,6 +66,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('id="nav-collection"', html)
         self.assertIn('id="nav-devices"', html)
         self.assertIn('id="refresh-devices"', html)
+        self.assertIn('className = "device-details"', javascript)
+        self.assertIn('return `${brand} Television`', javascript)
         self.assertIn('id="nav-add-record"', html)
         self.assertIn('id="device-form"', html)
         self.assertIn('id="collection-search"', html)
