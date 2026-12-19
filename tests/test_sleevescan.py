@@ -398,6 +398,7 @@ class SleeveScanTests(unittest.TestCase):
 
         def opener(request, timeout):
             captured["payload"] = json.loads(request.data)
+            captured["timeout"] = timeout
             return Response()
 
         client = GeminiSleeveClient(api_key="fixture", opener=opener)
@@ -409,6 +410,7 @@ class SleeveScanTests(unittest.TestCase):
         )
 
         self.assertEqual(result["tracks"][0]["duration_ms"], 154000)
+        self.assertGreaterEqual(captured["timeout"], 90.0)
         prompt = captured["payload"]["input"][0]["text"]
         self.assertIn("Do not infer or guess", prompt)
         self.assertEqual(

@@ -220,9 +220,19 @@ class GeminiSleeveClient:
                 "schema": schema,
             },
         }
-        return self._send(payload, "duration proposal")
+        return self._send(
+            payload,
+            "duration proposal",
+            timeout=max(self.timeout, 90.0),
+        )
 
-    def _send(self, payload: dict[str, Any], description: str) -> dict[str, Any]:
+    def _send(
+        self,
+        payload: dict[str, Any],
+        description: str,
+        *,
+        timeout: Optional[float] = None,
+    ) -> dict[str, Any]:
         request = Request(
             self.endpoint,
             data=json.dumps(payload).encode("utf-8"),
@@ -233,7 +243,7 @@ class GeminiSleeveClient:
             },
         )
         try:
-            with self.opener(request, timeout=self.timeout) as response:
+            with self.opener(request, timeout=timeout or self.timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
         except HTTPError as error:
             detail = _http_error_detail(error)
