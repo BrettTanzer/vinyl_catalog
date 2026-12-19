@@ -2201,6 +2201,9 @@ class CatalogService:
             if not base:
                 return set()
             values = {base}
+            unqualified = re.sub(r"\s+\([1-9][0-9]*\)$", "", base).strip()
+            if unqualified:
+                values.add(unqualified)
             if base.startswith("the "):
                 values.add(base[4:].strip())
             values.update(

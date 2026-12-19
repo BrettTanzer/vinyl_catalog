@@ -132,6 +132,19 @@ class CatalogServiceTests(unittest.TestCase):
         self.assertEqual(exact["status"], "probable")
         self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
 
+    def test_recognition_ignores_discogs_artist_disambiguation_number(self):
+        artist, _, _, copy, _, _, _ = self._catalog_tree()
+        self.service.update_artist(
+            artist["artist_id"], canonical_name="James Taylor (2)"
+        )
+
+        exact = self.service.match_recognition(
+            "James Taylor", "First Track"
+        )
+
+        self.assertEqual(exact["status"], "exact")
+        self.assertEqual(exact["record"]["copy"]["vinyl_id"], copy["vinyl_id"])
+
     def test_recognition_returns_best_supported_copy_as_probable(self):
         artist, _, _, copy, _, _, _ = self._catalog_tree()
         album = self.service.create_album("Alternate Album")
