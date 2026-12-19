@@ -41,10 +41,9 @@
     --focus: #006fbb;
   }
   .app-header h1 {
-    background: linear-gradient(90deg, #172451, #8f285c 52%, #0879a8);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    background: none;
+    color: #fffafd;
+    text-shadow: 0 2px 10px rgba(27, 17, 75, 0.42);
   }
   body {
     background:
@@ -55,8 +54,8 @@
   }
   .app-header {
     background:
-      linear-gradient(105deg, rgba(255, 65, 109, 0.92), rgba(255, 140, 26, 0.78) 50%, rgba(0, 199, 206, 0.9)),
-      #fff;
+      linear-gradient(90deg, rgba(38, 27, 92, 0.96) 0%, rgba(79, 35, 137, 0.92) 38%, rgba(38, 27, 92, 0.94) 68%, rgba(0, 122, 143, 0.9) 100%),
+      linear-gradient(120deg, #ff315f, #ff8e1d, #00c7ce);
     backdrop-filter: blur(28px) saturate(1.25);
   }
   .collection-view {
