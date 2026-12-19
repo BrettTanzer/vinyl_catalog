@@ -1,6 +1,6 @@
 @font-face {
-  font-family: "Shrikhand";
-  src: url("fonts/Shrikhand-Regular.ttf") format("truetype");
+  font-family: "Caprasimo";
+  src: url("fonts/Caprasimo-Regular.ttf") format("truetype");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -193,8 +193,8 @@ button:disabled {
 
 .app-header h1 {
   margin: 0;
-  font-family: "Shrikhand", Georgia, serif;
-  font-size: 1.52rem;
+  font-family: "Caprasimo", Georgia, serif;
+  font-size: 1.42rem;
   font-weight: 400;
   letter-spacing: -0.03em;
   background: linear-gradient(90deg, #fff, #ffd7df 45%, #c6f3ff);
@@ -227,7 +227,7 @@ button:disabled {
 .record-section h3,
 .collection-card h3,
 .device-card h3 {
-  font-family: "Shrikhand", Georgia, serif;
+  font-family: "Caprasimo", Georgia, serif;
   font-weight: 400;
   letter-spacing: 0.01em;
 }
