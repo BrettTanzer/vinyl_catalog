@@ -32,6 +32,12 @@
     --success: #167849;
     --focus: #006fbb;
   }
+  .app-header h1 {
+    background: linear-gradient(90deg, #172451, #8f285c 52%, #0879a8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }
 
 * { box-sizing: border-box; }
