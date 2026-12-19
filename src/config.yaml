@@ -1,5 +1,5 @@
 name: "Moxy Vinyl Catalog"
-version: "0.4.9"
+version: "0.4.10"
 slug: "vinyl_catalog"
 description: "Persistent vinyl collection catalog."
 arch:

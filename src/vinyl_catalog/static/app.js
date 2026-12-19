@@ -1335,7 +1335,9 @@ async function fillMissingDurations(record, button, statusElement) {
           : statusMessage;
     }
   } catch (error) {
-    statusMessage = "MusicBrainz duration lookup failed.";
+    statusMessage =
+      error.message ||
+      "MusicBrainz duration lookup failed. No durations or pressing data changed.";
     statusElement.textContent = statusMessage;
     showError(error.message, error.code);
   } finally {

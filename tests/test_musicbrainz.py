@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
@@ -103,6 +104,7 @@ class MusicBrainzClientTests(unittest.TestCase):
         client = MusicBrainzClient(
             opener=rate_limited,
             rate_limiter=MusicBrainzRateLimiter(interval_seconds=0),
+            rate_limit_retries=0,
         )
         with self.assertRaises(MusicBrainzRateLimitError) as raised:
             client.search_releases("OK Computer", "Radiohead")
@@ -114,6 +116,35 @@ class MusicBrainzClientTests(unittest.TestCase):
         )
         with self.assertRaises(MusicBrainzMalformedResponseError):
             malformed.search_releases("OK Computer", "Radiohead")
+
+    def test_client_retries_rate_limit_after_retry_header(self):
+        calls = []
+        sleeps = []
+
+        def retry_once(request, timeout):
+            calls.append(request.full_url)
+            if len(calls) == 1:
+                raise HTTPError(
+                    request.full_url,
+                    503,
+                    "Service Unavailable",
+                    {"Retry-After": "3"},
+                    io.BytesIO(),
+                )
+            return MockResponse(SEARCH_FIXTURE)
+
+        with mock.patch(
+            "vinyl_catalog.musicbrainz.time.sleep",
+            side_effect=sleeps.append,
+        ):
+            result = MusicBrainzClient(
+                opener=retry_once,
+                rate_limiter=MusicBrainzRateLimiter(interval_seconds=0),
+            ).search_releases("OK Computer", "Radiohead")
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sleeps, [3.0])
 
     def test_rate_limiter_waits_at_least_one_second_between_requests(self):
         now = [0.0]

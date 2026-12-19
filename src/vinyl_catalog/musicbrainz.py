@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import socket
 import threading
 import time
@@ -133,11 +134,19 @@ class MusicBrainzClient:
         base_url: str = MUSICBRAINZ_API_ROOT,
         opener: Optional[Callable[..., Any]] = None,
         rate_limiter: Optional[MusicBrainzRateLimiter] = None,
+        rate_limit_retries: int = 2,
     ) -> None:
+        if (
+            isinstance(rate_limit_retries, bool)
+            or not isinstance(rate_limit_retries, int)
+            or rate_limit_retries < 0
+        ):
+            raise ValueError("rate_limit_retries must be a non-negative integer")
         self.user_agent, self.timeout = _configuration(user_agent, timeout)
         self.base_url = base_url.rstrip("/")
         self.opener = opener or urlopen
         self.rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
+        self.rate_limit_retries = rate_limit_retries
 
     def _request(
         self, path: str, params: Optional[dict[str, object]] = None
@@ -152,43 +161,58 @@ class MusicBrainzClient:
                 "User-Agent": self.user_agent,
             },
         )
-        self.rate_limiter.wait()
-        try:
-            with self.opener(request, timeout=self.timeout) as response:
-                raw = response.read()
-        except HTTPError as error:
-            headers = (
-                {str(key).lower(): str(value) for key, value in error.headers.items()}
-                if error.headers is not None
-                else {}
-            )
-            status_code = error.code
-            error.close()
-            if status_code in (429, 503):
-                raise MusicBrainzRateLimitError(
-                    "MusicBrainz rejected the request rate",
-                    retry_after=headers.get("retry-after"),
+        retries = 0
+        while True:
+            self.rate_limiter.wait()
+            try:
+                with self.opener(request, timeout=self.timeout) as response:
+                    raw = response.read()
+                break
+            except HTTPError as error:
+                headers = (
+                    {
+                        str(key).lower(): str(value)
+                        for key, value in error.headers.items()
+                    }
+                    if error.headers is not None
+                    else {}
+                )
+                status_code = error.code
+                error.close()
+                if status_code in (429, 503):
+                    retry_after = headers.get("retry-after")
+                    if retries < self.rate_limit_retries:
+                        retries += 1
+                        try:
+                            delay = max(1.0, float(retry_after or 1.0))
+                        except ValueError:
+                            delay = 1.0
+                        time.sleep(delay)
+                        continue
+                    raise MusicBrainzRateLimitError(
+                        "MusicBrainz rejected the request rate",
+                        retry_after=retry_after,
+                    ) from error
+                if status_code == 404:
+                    raise MusicBrainzNotFoundError(
+                        "The requested MusicBrainz entity was not found"
+                    ) from error
+                raise MusicBrainzUnavailableError(
+                    f"MusicBrainz returned HTTP {status_code}",
+                    status_code=status_code,
                 ) from error
-            if status_code == 404:
-                raise MusicBrainzNotFoundError(
-                    "The requested MusicBrainz entity was not found"
+            except (socket.timeout, TimeoutError) as error:
+                raise MusicBrainzTimeoutError(
+                    "The MusicBrainz request timed out"
                 ) from error
-            raise MusicBrainzUnavailableError(
-                f"MusicBrainz returned HTTP {status_code}",
-                status_code=status_code,
-            ) from error
-        except (socket.timeout, TimeoutError) as error:
-            raise MusicBrainzTimeoutError(
-                "The MusicBrainz request timed out"
-            ) from error
-        except URLError as error:
-            raise MusicBrainzNetworkError(
-                "Could not connect to MusicBrainz"
-            ) from error
-        except (OSError, ValueError) as error:
-            raise MusicBrainzNetworkError(
-                "The MusicBrainz request failed"
-            ) from error
+            except URLError as error:
+                raise MusicBrainzNetworkError(
+                    "Could not connect to MusicBrainz"
+                ) from error
+            except (OSError, ValueError) as error:
+                raise MusicBrainzNetworkError(
+                    "The MusicBrainz request failed"
+                ) from error
 
         try:
             payload = json.loads(raw.decode("utf-8"))
