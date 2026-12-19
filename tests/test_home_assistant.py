@@ -38,7 +38,11 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
 
 
         registry_entities = [
-            {"entity_id": "media_player.bedroom_bedroom", "device_id": "bedroom"},
+            {
+                "entity_id": "media_player.bedroom_bedroom",
+                "device_id": "bedroom",
+                "area_id": "bedroom_area",
+            },
         ]
         registry_devices = [
             {
@@ -47,9 +51,10 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
                 "model": "Apple TV 4K Gen2",
             },
         ]
+        registry_areas = [{"area_id": "bedroom_area", "name": "Bedroom"}]
         with patch(
             "vinyl_catalog.home_assistant._websocket_lists",
-            return_value=(registry_entities, registry_devices),
+            return_value=(registry_entities, registry_devices, registry_areas),
         ), patch("vinyl_catalog.home_assistant.urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value = type(
                 "Response",
@@ -65,6 +70,7 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
         )
         self.assertEqual(players[0]["device_type"], "apple_tv")
         self.assertEqual(players[0]["manufacturer"], "Apple")
+        self.assertEqual(players[0]["room_name"], "Bedroom")
 
     def test_bedroom_homepods_are_one_stereo_player(self):
         states = [

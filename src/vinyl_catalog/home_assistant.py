@@ -10,7 +10,7 @@ class HomeAssistantDiscoveryError(Exception):
     """Home Assistant discovery could not be completed."""
 
 
-def _websocket_lists(token: str) -> tuple[list[dict], list[dict]]:
+def _websocket_lists(token: str) -> tuple[list[dict], list[dict], list[dict]]:
     from websocket import create_connection
 
     socket = create_connection(
@@ -34,6 +34,7 @@ def _websocket_lists(token: str) -> tuple[list[dict], list[dict]]:
         for command_id, command in (
             (1, "config/entity_registry/list"),
             (2, "config/device_registry/list"),
+            (3, "config/area_registry/list"),
         ):
             socket.send(json.dumps({"id": command_id, "type": command}))
             response = json.loads(socket.recv())
@@ -42,7 +43,7 @@ def _websocket_lists(token: str) -> tuple[list[dict], list[dict]]:
                     f"Home Assistant registry command {command} failed."
                 )
             results[command_id] = response["result"]
-        return results[1], results[2]
+        return results[1], results[2], results[3]
     except (OSError, ValueError, json.JSONDecodeError) as error:
         raise HomeAssistantDiscoveryError(
             "Home Assistant registry discovery failed."
@@ -168,9 +169,11 @@ def discover_media_players() -> List[dict]:
             "Home Assistant device discovery returned malformed data."
         )
 
-    registry_entities, registry_devices = _websocket_lists(token)
-    entity_devices = {
-        entity.get("entity_id"): entity.get("device_id")
+    registry_result = _websocket_lists(token)
+    registry_entities, registry_devices = registry_result[:2]
+    registry_areas = registry_result[2] if len(registry_result) > 2 else []
+    entity_records = {
+        entity.get("entity_id"): entity
         for entity in registry_entities
         if isinstance(entity, dict)
     }
@@ -178,6 +181,11 @@ def discover_media_players() -> List[dict]:
         device.get("id"): device
         for device in registry_devices
         if isinstance(device, dict)
+    }
+    areas = {
+        area.get("area_id"): area.get("name")
+        for area in registry_areas
+        if isinstance(area, dict)
     }
 
     homeview = next(
@@ -209,13 +217,17 @@ def discover_media_players() -> List[dict]:
         name = attributes.get("friendly_name") or entity_id.removeprefix("media_player.")
         if entity_id == "media_player.maxs_macbook_pro":
             name = "Max's MacBook Pro"
-        device = devices.get(entity_devices.get(entity_id), {})
+        registry_entity = entity_records.get(entity_id, {})
+        device = devices.get(registry_entity.get("device_id"), {})
+        area_id = registry_entity.get("area_id") or device.get("area_id")
+        room_name = areas.get(area_id)
         manufacturer = str(device.get("manufacturer") or "")
         model = str(device.get("model") or "")
         music_assistant_player = attributes.get("mass_player_type") == "player"
         candidates.append(
             {
                 "name": str(name),
+                "room_name": str(room_name) if room_name else None,
                 "home_assistant_entity_id": entity_id,
                 "music_assistant_player_id": (
                     entity_id if music_assistant_player else None

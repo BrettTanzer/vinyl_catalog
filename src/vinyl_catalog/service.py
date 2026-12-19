@@ -831,6 +831,7 @@ class CatalogService:
                 if key
                 in {
                     "name",
+                    "room_name",
                     "home_assistant_entity_id",
                     "music_assistant_player_id",
                     "discovery_source",

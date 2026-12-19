@@ -423,19 +423,40 @@ button:disabled {
   min-height: 142px;
   place-items: center;
   background:
-    repeating-linear-gradient(130deg, #263d37 0 1px, transparent 1px 11px),
-    #1c302c;
+    radial-gradient(circle at 25% 20%, rgba(255, 255, 255, 0.24), transparent 28%),
+    linear-gradient(145deg, #33485e, #182638);
 }
 
-.record-mark {
-  width: min(68px, 72%);
+.sleeve-mark {
+  position: relative;
+  width: 70px;
+  height: 70px;
+  border: 3px solid rgba(255, 255, 255, 0.88);
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06));
+  box-shadow: 8px 10px 22px rgba(7, 14, 27, 0.3);
+}
+
+.sleeve-record {
+  position: absolute;
+  right: -18px;
+  bottom: -10px;
+  width: 48px;
   aspect-ratio: 1;
-  border: 1px solid #6f8680;
   border-radius: 50%;
   background:
-    radial-gradient(circle, #152220 0 3%, var(--accent) 4% 19%, #152220 20% 25%, transparent 26%),
-    repeating-radial-gradient(circle, #151e21 0 4px, #324449 5px 6px);
-  box-shadow: 0 10px 24px #101816b0;
+    radial-gradient(circle, #f7f8fa 0 7%, #6e849c 8% 17%, #182638 18% 27%, transparent 28%),
+    repeating-radial-gradient(circle, #1b2838 0 3px, #33485e 4px 5px);
+}
+
+.sleeve-label {
+  position: absolute;
+  left: 10px;
+  top: 12px;
+  width: 34px;
+  height: 18px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #d9e1e8, #b7c6d3);
 }
 
 .sleeve-preview {
@@ -463,6 +484,48 @@ button:disabled {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+}
+
+.photo-action {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 9px;
+  min-width: 172px;
+  padding: 11px 14px;
+  justify-items: start;
+  text-align: left;
+}
+
+.photo-action svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.photo-action span {
+  display: grid;
+  gap: 1px;
+}
+
+.photo-action small {
+  opacity: 0.7;
+  font-size: 0.7rem;
+}
+
+.photo-action-camera {
+  background: #293b50;
+  border-color: #293b50;
+  color: #fff;
+}
+
+.photo-action-library {
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--text);
 }
 
 .picker input {
@@ -1171,25 +1234,25 @@ textarea { resize: vertical; }
 
 html[data-theme="modern"] {
   color-scheme: light;
-  --bg: #f4f5f7;
+  --bg: #eef2f5;
   --surface: rgba(255, 255, 255, 0.82);
   --surface-2: rgba(255, 255, 255, 0.94);
   --text: #151820;
   --muted: #6a707c;
-  --accent: #40516f;
-  --accent-strong: #263650;
-  --accent-cool: #526783;
-  --accent-violet: #40516f;
+  --accent: #506b85;
+  --accent-strong: #293b50;
+  --accent-cool: #7892aa;
+  --accent-violet: #506b85;
   --border: rgba(25, 32, 46, 0.13);
   --danger: #b7354a;
   --success: #3e765d;
-  --focus: #49658a;
+  --focus: #5d7b99;
 }
 
 html[data-theme="modern"] body {
   background:
-    radial-gradient(circle at 78% -10%, rgba(197, 205, 216, 0.42), transparent 32rem),
-    linear-gradient(180deg, #fbfcfd 0%, #f0f3f6 100%);
+    radial-gradient(circle at 78% -10%, rgba(139, 157, 176, 0.18), transparent 32rem),
+    linear-gradient(180deg, #fbfcfd 0%, #eef2f5 100%);
 }
 
 html[data-theme="modern"] .app-header {
@@ -1273,10 +1336,10 @@ html[data-theme="modern"] .collection-card:hover .collection-cover {
 }
 
 html[data-theme="modern"] .primary-button {
-  background: #263650;
+  background: #293b50;
   color: #fff;
-  border-color: #263650;
-  box-shadow: 0 8px 20px rgba(38, 54, 80, 0.14);
+  border-color: #293b50;
+  box-shadow: 0 8px 20px rgba(41, 59, 80, 0.12);
 }
 
 html[data-theme="modern"] .secondary-button {
@@ -1286,7 +1349,7 @@ html[data-theme="modern"] .secondary-button {
 
 html[data-theme="modern"] .theme-switcher button[aria-pressed="true"] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(64, 81, 111, 0.12);
+  box-shadow: 0 0 0 3px rgba(80, 107, 133, 0.12);
 }
 
 html[data-theme="modern"] .step-kicker,
@@ -1302,8 +1365,8 @@ html[data-theme="modern"] .track-credits {
 }
 
 html[data-theme="modern"] .device-icon {
-  background: #edf0f4;
-  color: #344158;
+  background: #e8edf2;
+  color: #405367;
   box-shadow: none;
 }
 
