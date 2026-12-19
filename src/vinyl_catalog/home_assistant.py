@@ -144,7 +144,7 @@ def _room_from_name(name: str, entity_id: str) -> str | None:
     text = " ".join(
         f"{name} {entity_id.removeprefix('media_player.')} ".replace("_", " ").split()
     ).casefold()
-    for room in ("guest room", "living room", "bedroom", "office", "home office"):
+    for room in ("guest room", "bedroom", "living room", "home office", "office"):
         if room in text:
             return "Home Office" if room == "home office" else room.title()
     if "homeview" in text:
@@ -234,7 +234,7 @@ def discover_media_players() -> List[dict]:
         registry_entity = entity_records.get(entity_id, {})
         device = devices.get(registry_entity.get("device_id"), {})
         area_id = registry_entity.get("area_id") or device.get("area_id")
-        room_name = areas.get(area_id) or _room_from_name(str(name), entity_id)
+        room_name = _room_from_name(str(name), entity_id) or areas.get(area_id)
         manufacturer = str(device.get("manufacturer") or "")
         model = str(device.get("model") or "")
         music_assistant_player = attributes.get("mass_player_type") == "player"

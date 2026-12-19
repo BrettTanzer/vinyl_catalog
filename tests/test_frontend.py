@@ -72,6 +72,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('id="device-back-to-settings"', html)
         self.assertIn('class="picker photo-action photo-action-camera"', html)
         self.assertIn('class="picker photo-action photo-action-library"', html)
+        self.assertIn('className = "inline-room-editor"', javascript)
+        self.assertIn('Save room', javascript)
         self.assertIn(">Settings</span>", html)
         self.assertIn('data-theme-choice="modern"', html)
         self.assertIn('data-theme-choice="70s"', html)

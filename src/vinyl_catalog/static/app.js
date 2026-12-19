@@ -1123,6 +1123,28 @@ function renderDeviceDetail(device) {
   safeText(details, "p", `Home Assistant: ${device.home_assistant_entity_id || "Not linked"}`, "metadata");
   safeText(details, "p", `Music Assistant: ${device.music_assistant_player_id || "Not linked"}`, "metadata");
   if (device.notes) safeText(details, "p", device.notes);
+  const roomForm = document.createElement("form");
+  roomForm.className = "inline-room-editor";
+  const roomLabel = safeText(roomForm, "label", "Room");
+  roomLabel.htmlFor = "device-detail-room";
+  const roomInput = document.createElement("input");
+  roomInput.id = "device-detail-room";
+  roomInput.name = "room_name";
+  roomInput.type = "text";
+  roomInput.value = device.room_name || "";
+  roomInput.placeholder = "e.g. Living Room";
+  roomForm.appendChild(roomInput);
+  const saveRoom = safeText(roomForm, "button", "Save room", "secondary-button");
+  saveRoom.type = "submit";
+  roomForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await updateDevice(
+      device,
+      {room_name: roomInput.value.trim() || null},
+      "Room updated.",
+    );
+  });
+  details.appendChild(roomForm);
   const actions = document.createElement("div");
   actions.className = "card-actions";
   addDeviceToggle(actions, device, "discovered", "Discovered");

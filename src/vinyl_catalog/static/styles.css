@@ -921,6 +921,19 @@ textarea { resize: vertical; }
   margin-bottom: 12px;
 }
 
+.inline-room-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin: 12px 0;
+}
+
+.inline-room-editor label {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 @media (max-width: 390px) {
   .device-list { gap: 6px; }
   .device-card { min-height: 166px; padding: 9px 6px; }

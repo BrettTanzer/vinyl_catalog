@@ -136,6 +136,7 @@ class HomeAssistantDiscoveryTests(unittest.TestCase):
                 players = discover_media_players()
         self.assertEqual(len(players), 1)
         self.assertEqual(players[0]["name"], "Bedroom HomePods")
+        self.assertEqual(players[0]["room_name"], "Bedroom")
         self.assertEqual(
             set(players[0]["member_entity_ids"]),
             {
