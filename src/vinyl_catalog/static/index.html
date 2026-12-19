@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0d173e">
   <title>Moxy Vinyl Catalog</title>
+  <script>
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem("vinyl-catalog.appearance") === "70s" ? "70s" : "modern";
+    } catch (_error) {
+      document.documentElement.dataset.theme = "modern";
+    }
+  </script>
   <link rel="stylesheet" href="static/styles.css">
 </head>
 <body>
@@ -16,7 +24,13 @@
     </div>
     <nav class="primary-navigation" aria-label="Main navigation">
       <button type="button" id="nav-collection" class="secondary-button">Collection</button>
-      <button type="button" id="nav-devices" class="secondary-button">Playback devices</button>
+      <button type="button" id="nav-settings" class="secondary-button settings-button">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.86 1.86-.06-.06A1.7 1.7 0 0 0 16 18.4a1.7 1.7 0 0 0-1.1 1.55V20h-2.8v-.05A1.7 1.7 0 0 0 11 18.4a1.7 1.7 0 0 0-1.88.34l-.06.06-1.86-1.86.06-.06A1.7 1.7 0 0 0 7.6 15a1.7 1.7 0 0 0-1.55-1.1H6v-2.8h.05A1.7 1.7 0 0 0 7.6 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06L9.06 6.2l.06.06A1.7 1.7 0 0 0 11 6.6a1.7 1.7 0 0 0 1.1-1.55V5h2.8v.05A1.7 1.7 0 0 0 16 6.6a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.86 1.86-.06.06A1.7 1.7 0 0 0 19.4 10a1.7 1.7 0 0 0 1.55 1.1H21v2.8h-.05A1.7 1.7 0 0 0 19.4 15Z"/>
+        </svg>
+        <span>Settings</span>
+      </button>
       <button type="button" id="nav-add-record" class="primary-button">Add a record</button>
     </nav>
   </header>
@@ -94,10 +108,26 @@
 
     <section class="collection-view" id="step-devices" data-step-panel="devices" hidden>
       <div class="step-heading">
-        <p class="step-kicker">Playback setup</p>
-        <h2>Playback devices</h2>
-        <p>Track discovery, Home Assistant pairing, and Music Assistant pairing separately.</p>
+        <p class="step-kicker">Customize Moxy</p>
+        <h2>Settings</h2>
+        <p>Choose your appearance and manage playback device discovery and pairing.</p>
       </div>
+      <section class="record-section appearance-panel">
+        <div>
+          <h3>Appearance</h3>
+          <p class="muted">Switch between a clean modern design and the original groovy 70s look.</p>
+        </div>
+        <div class="theme-switcher" role="group" aria-label="Catalog appearance">
+          <button type="button" data-theme-choice="modern">
+            <strong>Modern 2026</strong>
+            <span>Clean, focused, Apple-like</span>
+          </button>
+          <button type="button" data-theme-choice="70s">
+            <strong>70s Theme</strong>
+            <span>Groovy, vibrant, record-shop</span>
+          </button>
+        </div>
+      </section>
       <div class="action-row">
         <button type="button" id="refresh-devices" class="secondary-button">Refresh from Home Assistant</button>
       </div>

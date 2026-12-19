@@ -27,6 +27,17 @@ const state = {
 };
 
 const COLLECTION_SORT_KEY = "vinyl-catalog.collection-sort";
+const APPEARANCE_KEY = "vinyl-catalog.appearance";
+
+function applyAppearance(theme) {
+  const normalized = theme === "70s" ? "70s" : "modern";
+  document.documentElement.dataset.theme = normalized;
+  window.localStorage.setItem(APPEARANCE_KEY, normalized);
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    const selected = button.dataset.themeChoice === normalized;
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+  });
+}
 
 export function sortCollectionItems(items, sort) {
   const primary = sort.startsWith("artist_") ? "artist_names" : "album_title";
@@ -2267,8 +2278,11 @@ document.querySelectorAll("[data-go-step]").forEach((button) => {
 });
 
 document.querySelector("#nav-collection").addEventListener("click", showCollection);
-document.querySelector("#nav-devices").addEventListener("click", showDevices);
+document.querySelector("#nav-settings").addEventListener("click", showDevices);
 document.querySelector("#refresh-devices").addEventListener("click", showDevices);
+document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+  button.addEventListener("click", () => applyAppearance(button.dataset.themeChoice));
+});
 document.querySelector("#nav-add-record").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-add-first").addEventListener("click", resetWorkflow);
 document.querySelector("#collection-filter-form").addEventListener("submit", (event) => {
@@ -2334,4 +2348,5 @@ if ([
 }
 
 loadLocations();
+applyAppearance(window.localStorage.getItem(APPEARANCE_KEY));
 showCollection();
