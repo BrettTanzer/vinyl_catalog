@@ -306,13 +306,21 @@ def _musicbrainz_tracks(release: dict[str, Any]) -> Optional[list[dict[str, Any]
             duration = _duration_ms(track.get("length"))
             if duration is None:
                 duration = _duration_ms(recording.get("length"))
-            tracks.append({"title": title, "duration_ms": duration})
+            tracks.append({
+                "title": title,
+                "duration_ms": duration,
+                "recording_id": recording.get("id"),
+            })
     return tracks
 
 
 def _release_summary(release: dict[str, Any]) -> dict[str, Any]:
+    release_group = release.get("release-group")
     return {
         "id": release.get("id"),
+        "release_group_id": (
+            release_group.get("id") if isinstance(release_group, dict) else None
+        ),
         "title": release.get("title"),
         "artist_credit": _artist_credit_names(release.get("artist-credit")),
         "date": release.get("date"),
@@ -396,6 +404,34 @@ def find_matching_release(
             "status": "matched",
             "release": summary,
             "tracks": tracks,
+            "candidates": [],
+        }
+    group_ids = {
+        summary["release_group_id"]
+        for summary, _tracks in full_matches
+        if summary["release_group_id"]
+    }
+    consensus_tracks = full_matches[0][1] if full_matches else []
+    track_consensus = all(
+        [
+            (track["title"], track["recording_id"], track["duration_ms"])
+            for track in tracks
+        ]
+        == [
+            (track["title"], track["recording_id"], track["duration_ms"])
+            for track in consensus_tracks
+        ]
+        for _summary, tracks in full_matches
+    )
+    if len(group_ids) == 1 and len(full_matches) > 1 and track_consensus:
+        return {
+            "status": "matched",
+            "release": {
+                "id": next(iter(group_ids)),
+                "match_kind": "release_group_consensus",
+                "candidate_count": len(full_matches),
+            },
+            "tracks": consensus_tracks,
             "candidates": [],
         }
     return {

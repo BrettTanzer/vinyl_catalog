@@ -1329,19 +1329,10 @@ async function fillMissingDurations(record, button, statusElement) {
       );
       renderRecord(refreshed);
     } else {
-      statusElement.textContent = statusMessage;
-      if (result.candidates?.length) {
-        const candidateList = document.createElement("ul");
-        candidateList.className = "record-list";
-        result.candidates.forEach((candidate) => {
-          safeText(
-            candidateList,
-            "li",
-            `${candidate.title || "Untitled release"}${candidate.date ? ` (${candidate.date})` : ""} — ${candidate.id}`,
-          );
-        });
-        statusElement.appendChild(candidateList);
-      }
+      statusElement.textContent =
+        result.status === "ambiguous"
+          ? `${result.candidates?.length || "Several"} MusicBrainz editions matched, but their master timing did not agree. No durations or pressing data were changed.`
+          : statusMessage;
     }
   } catch (error) {
     statusMessage = "MusicBrainz duration lookup failed.";

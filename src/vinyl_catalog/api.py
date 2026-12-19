@@ -1786,7 +1786,16 @@ def create_app(
                     "tracks that are missing them."
                 )
             ),
-            "musicbrainz_release_id": match["release"]["id"],
+            "musicbrainz_release_id": (
+                match["release"]["id"]
+                if match["release"].get("match_kind") != "release_group_consensus"
+                else None
+            ),
+            "musicbrainz_release_group_id": (
+                match["release"]["id"]
+                if match["release"].get("match_kind") == "release_group_consensus"
+                else None
+            ),
             "updated_track_count": len(updated_tracks),
             "updated_tracks": [
                 {

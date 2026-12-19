@@ -193,6 +193,36 @@ class MusicBrainzMatchingTests(unittest.TestCase):
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(len(result["candidates"]), 2)
 
+    def test_matching_editions_use_release_group_consensus(self):
+        release_group_id = "f5093c06-23e3-404f-afe0-fd3e8d5bbf12"
+        second_id = "7b09041b-0f79-3278-88d9-0552dd28d37f"
+        first_search_result = copy.deepcopy(SEARCH_FIXTURE["releases"][0])
+        first_search_result["release-group"] = {"id": release_group_id}
+        second_search_result = copy.deepcopy(first_search_result)
+        second_search_result["id"] = second_id
+        second_detail = copy.deepcopy(RELEASE_FIXTURE)
+        second_detail["id"] = second_id
+        client = FixtureMusicBrainzClient(
+            search_results=[first_search_result, second_search_result],
+            release_details={
+                RELEASE_FIXTURE["id"]: RELEASE_FIXTURE,
+                second_id: second_detail,
+            },
+        )
+
+        result = find_matching_release(
+            client,
+            album_title="OK Computer",
+            artist_names=["Radiohead"],
+            track_titles=TRACK_TITLES,
+        )
+
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(result["release"]["id"], release_group_id)
+        self.assertEqual(result["release"]["match_kind"], "release_group_consensus")
+        self.assertEqual(result["release"]["candidate_count"], 2)
+        self.assertEqual(result["tracks"][1]["duration_ms"], 383493)
+
     def test_different_track_order_does_not_match(self):
         result = find_matching_release(
             FixtureMusicBrainzClient(),
