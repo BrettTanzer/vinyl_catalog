@@ -1007,6 +1007,9 @@ def create_app(
     )
     service_dep = Depends(get_catalog_service)
 
+    def raise_starlette_error(error: CatalogError) -> None:
+        raise error
+
     @app.exception_handler(RecordNotFoundError)
     async def not_found_handler(_request: Request, _error: RecordNotFoundError):
         return _error_response(404, "not_found", "The requested catalog record was not found.")
@@ -1082,6 +1085,9 @@ def create_app(
         return app.state.gemini_client
 
     def gemini_error_response(error: GeminiError) -> JSONResponse:
+        logging.getLogger("uvicorn.error").warning(
+            "Gemini request failed: %s: %s", error.code, str(error)
+        )
         if isinstance(error, GeminiMissingConfigurationError):
             return _error_response(
                 503, error.code, "Gemini fallback is not configured on this server."
