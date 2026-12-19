@@ -26,15 +26,15 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-      --bg: #fff0d6;
-      --surface: #fffaf0;
-      --surface-2: #fff0df;
+    --bg: #f7f8ff;
+    --surface: rgba(255, 255, 255, 0.82);
+    --surface-2: rgba(255, 255, 255, 0.92);
     --text: #13204e;
     --muted: #536087;
-    --accent: #df574f;
-    --accent-strong: #e99c32;
-    --accent-cool: #258f8b;
-    --accent-violet: #74416f;
+    --accent: #ff416d;
+    --accent-strong: #ff8c1a;
+    --accent-cool: #00c7ce;
+    --accent-violet: #6b35db;
     --border: rgba(41, 52, 100, 0.22);
     --danger: #b9274c;
     --success: #167849;
@@ -48,40 +48,41 @@
   }
   body {
     background:
-      radial-gradient(circle at 4% 4%, rgba(236, 104, 78, 0.3), transparent 30rem),
-      radial-gradient(circle at 98% 12%, rgba(54, 157, 148, 0.28), transparent 34rem),
-      linear-gradient(145deg, #fff3d6, #f7dfe3 48%, #dfeee8);
+      radial-gradient(circle at 8% 2%, rgba(255, 158, 24, 0.42), transparent 24rem),
+      radial-gradient(circle at 96% 10%, rgba(0, 199, 206, 0.38), transparent 30rem),
+      radial-gradient(circle at 62% 100%, rgba(255, 65, 109, 0.3), transparent 34rem),
+      linear-gradient(145deg, #fff 0%, #fff4f7 44%, #eefcff 100%);
   }
   .app-header {
     background:
-      linear-gradient(110deg, rgba(221, 78, 75, 0.82), rgba(241, 166, 62, 0.64) 38%, transparent 69%),
-      linear-gradient(300deg, rgba(48, 158, 147, 0.72), rgba(125, 59, 112, 0.36)),
-      #fff4df;
+      linear-gradient(105deg, rgba(255, 65, 109, 0.92), rgba(255, 140, 26, 0.78) 50%, rgba(0, 199, 206, 0.9)),
+      #fff;
+    backdrop-filter: blur(28px) saturate(1.25);
   }
   .collection-view {
     background:
-      radial-gradient(circle at 92% 8%, rgba(125, 59, 112, 0.28), transparent 20rem),
-      radial-gradient(circle at 10% 28%, rgba(223, 87, 79, 0.22), transparent 24rem),
-      linear-gradient(135deg, #fff4dd, #f5e3e7 50%, #deeee7);
+      radial-gradient(circle at 92% 8%, rgba(107, 53, 219, 0.12), transparent 18rem),
+      linear-gradient(145deg, rgba(255, 255, 255, 0.82), rgba(255, 250, 253, 0.72));
+    backdrop-filter: blur(28px) saturate(1.2);
   }
   .collection-filters,
   .device-card,
   .device-add-panel {
     background:
-      linear-gradient(120deg, rgba(255, 255, 255, 0.88), rgba(255, 235, 246, 0.72)),
-      #fff;
+      rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(22px);
   }
   .collection-card,
   .candidate-card,
   .comparison-card,
   .record-section,
   .complete-card {
-    border-color: rgba(112, 73, 210, 0.28);
+    border-color: rgba(107, 53, 219, 0.2);
     background:
-      linear-gradient(135deg, rgba(223, 87, 79, 0.18), transparent 42%),
-      linear-gradient(315deg, rgba(37, 143, 139, 0.17), transparent 50%),
-      rgba(255, 255, 255, 0.9);
-    box-shadow: 0 16px 36px rgba(84, 49, 170, 0.18);
+      linear-gradient(135deg, rgba(255, 65, 109, 0.08), transparent 42%),
+      linear-gradient(315deg, rgba(0, 199, 206, 0.1), transparent 50%),
+      rgba(255, 255, 255, 0.86);
+    box-shadow: 0 16px 40px rgba(42, 28, 104, 0.12);
   }
   .secondary-button {
     border-color: rgba(92, 66, 176, 0.36);
