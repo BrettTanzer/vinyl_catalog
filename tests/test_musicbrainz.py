@@ -181,6 +181,31 @@ class FixtureMusicBrainzClient:
         return copy.deepcopy(self.release_details[release_mbid])
 
 
+class FixtureGeminiClient:
+    configured = True
+
+    def __init__(self):
+        self.calls = []
+
+    def propose_durations(
+        self, *, album, artist, tracks, release_description=""
+    ):
+        self.calls.append((album, artist, tracks, release_description))
+        return {
+            "tracks": [
+                {
+                    "position": index,
+                    "title": title,
+                    "duration_ms": 180000 + index * 1000,
+                    "confidence": "medium",
+                    "source_url": f"https://example.test/{index}",
+                    "notes": "Fixture review timing",
+                }
+                for index, title in enumerate(tracks, 1)
+            ]
+        }
+
+
 class MusicBrainzMatchingTests(unittest.TestCase):
     def test_matching_requires_album_artist_and_complete_ordered_tracklist(self):
         client = FixtureMusicBrainzClient()
@@ -270,10 +295,12 @@ class MusicBrainzDurationAPITests(unittest.TestCase):
         self.addCleanup(self.temporary_directory.cleanup)
         self.database_path = Path(self.temporary_directory.name) / "catalog.db"
         self.musicbrainz = FixtureMusicBrainzClient()
+        self.gemini = FixtureGeminiClient()
         self.client = TestClient(
             create_app(
                 self.database_path,
                 musicbrainz_client=self.musicbrainz,
+                gemini_client=self.gemini,
             )
         )
         self.client.__enter__()
@@ -337,6 +364,37 @@ class MusicBrainzDurationAPITests(unittest.TestCase):
         self.assertEqual(response.json()["updated_tracks"], [])
         stored = self.client.get(f"/api/tracks/{tracks[1]['track_id']}").json()
         self.assertIsNone(stored["catalog_duration_ms"])
+
+    def test_gemini_proposals_require_separate_apply(self):
+        release, tracks = self._create_release()
+
+        proposal = self.client.post(
+            f"/api/releases/{release['release_id']}/durations/gemini"
+        )
+
+        self.assertEqual(proposal.status_code, 200, proposal.text)
+        result = proposal.json()
+        self.assertEqual(result["status"], "review_required")
+        self.assertEqual(len(result["tracks"]), len(TRACK_TITLES) - 1)
+        stored = self.client.get(f"/api/tracks/{tracks[1]['track_id']}").json()
+        self.assertIsNone(stored["catalog_duration_ms"])
+
+        applied = self.client.post(
+            f"/api/releases/{release['release_id']}/durations/gemini/apply",
+            json={"tracks": [{
+                "track_id": tracks[1]["track_id"],
+                "duration_ms": result["tracks"][0]["duration_ms"],
+            }]},
+        )
+
+        self.assertEqual(applied.status_code, 200, applied.text)
+        stored = self.client.get(f"/api/tracks/{tracks[1]['track_id']}").json()
+        self.assertEqual(stored["catalog_duration_source"], "gemini_reviewed")
+        self.assertIsNotNone(stored["catalog_duration_ms"])
+        self.assertIsNone(
+            self.client.get(f"/api/tracks/{tracks[2]['track_id']}")
+            .json()["catalog_duration_ms"]
+        )
 
     def test_ambiguous_matches_do_not_change_any_durations(self):
         second_id = "7b09041b-0f79-3278-88d9-0552dd28d37f"

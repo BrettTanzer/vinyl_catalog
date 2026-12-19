@@ -1333,6 +1333,18 @@ async function fillMissingDurations(record, button, statusElement) {
         result.status === "ambiguous"
           ? `${result.candidates?.length || "Several"} MusicBrainz editions matched, but their master timing did not agree. No durations or pressing data were changed.`
           : statusMessage;
+      if (result.status === "ambiguous" || result.status === "no_match") {
+        const geminiButton = safeText(
+          statusElement,
+          "button",
+          "Ask Gemini for reviewed timings",
+          "secondary-button",
+        );
+        geminiButton.type = "button";
+        geminiButton.addEventListener("click", () =>
+          proposeGeminiDurations(record, geminiButton, statusElement),
+        );
+      }
     }
   } catch (error) {
     statusMessage =
@@ -1343,6 +1355,79 @@ async function fillMissingDurations(record, button, statusElement) {
   } finally {
     button.disabled = false;
     setStatus(statusMessage);
+  }
+}
+
+async function proposeGeminiDurations(record, button, statusElement) {
+  button.disabled = true;
+  setStatus("Asking Gemini for review-only track timings...", true);
+  try {
+    const proposal = await apiRequest(
+      `/api/releases/${encodeURIComponent(record.release.release_id)}/durations/gemini`,
+      { method: "POST" },
+      120000,
+    );
+    const panel = document.createElement("div");
+    panel.className = "gemini-duration-review";
+    safeText(panel, "p", proposal.message, "timing-status");
+    if (proposal.tracks?.length) {
+      const list = document.createElement("ul");
+      list.className = "record-list";
+      proposal.tracks.forEach((track) => {
+        safeText(
+          list,
+          "li",
+          `${track.title}: ${formatDuration(track.duration_ms)} (${track.confidence || "unknown"} confidence)${track.source_url ? ` — ${track.source_url}` : ""}`,
+        );
+      });
+      panel.appendChild(list);
+      safeText(
+        panel,
+        "p",
+        "These timings are proposals. Applying them will mark their source as Gemini reviewed and will not change pressing identification.",
+      );
+      const applyButton = safeText(
+        panel,
+        "button",
+        "Apply reviewed timings",
+        "primary-button",
+      );
+      applyButton.type = "button";
+      applyButton.addEventListener("click", async () => {
+        applyButton.disabled = true;
+        setStatus("Applying reviewed Gemini timings...", true);
+        try {
+          const result = await apiRequest(
+            `/api/releases/${encodeURIComponent(record.release.release_id)}/durations/gemini/apply`,
+            {
+              method: "POST",
+              body: JSON.stringify({
+                tracks: proposal.tracks.map((track) => ({
+                  track_id: track.track_id,
+                  duration_ms: track.duration_ms,
+                })),
+              }),
+            },
+          );
+          setStatus(result.message);
+          await openCatalogRecord(record.copy.vinyl_id);
+        } catch (error) {
+          applyButton.disabled = false;
+          showError(error.message, error.code);
+        } finally {
+          setStatus("");
+        }
+      });
+    }
+    statusElement.replaceChildren(panel);
+    setStatus(proposal.message);
+  } catch (error) {
+    statusElement.textContent =
+      `${error.message || "Gemini timing lookup failed."} No durations or pressing data changed.`;
+    showError(error.message, error.code);
+  } finally {
+    button.disabled = false;
+    setStatus("");
   }
 }
 
@@ -1717,6 +1802,8 @@ function renderRecord(record) {
         const catalogSource =
           track.catalog_duration_source === "musicbrainz"
             ? "MusicBrainz"
+            : track.catalog_duration_source === "gemini_reviewed"
+              ? "Gemini reviewed"
             : track.catalog_duration_source === "discogs"
               ? "Discogs"
               : null;

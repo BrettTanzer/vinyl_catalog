@@ -372,6 +372,50 @@ class SleeveScanTests(unittest.TestCase):
         self.assertIn("catalog_number", schema["properties"])
         self.assertIn("edition", schema["properties"])
 
+    def test_gemini_duration_proposals_require_ordered_track_titles(self):
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "output_text": json.dumps({
+                        "tracks": [{
+                            "position": 1,
+                            "title": "Sarah Jackman",
+                            "duration_ms": 154000,
+                            "confidence": "medium",
+                            "source_url": "https://example.test/track",
+                            "notes": "Search-backed reference timing",
+                        }],
+                    }),
+                }).encode()
+
+        def opener(request, timeout):
+            captured["payload"] = json.loads(request.data)
+            return Response()
+
+        client = GeminiSleeveClient(api_key="fixture", opener=opener)
+        result = client.propose_durations(
+            album="My Son, The Celebrity",
+            artist="Allan Sherman",
+            tracks=["Sarah Jackman"],
+            release_description="US 1963",
+        )
+
+        self.assertEqual(result["tracks"][0]["duration_ms"], 154000)
+        prompt = captured["payload"]["input"][0]["text"]
+        self.assertIn("Do not infer or guess", prompt)
+        self.assertEqual(
+            captured["payload"]["tools"],
+            [{"type": "google_search"}],
+        )
+
     def test_gemini_reports_safe_http_error_detail(self):
         def opener(_request, timeout):
             self.assertEqual(timeout, 20.0)

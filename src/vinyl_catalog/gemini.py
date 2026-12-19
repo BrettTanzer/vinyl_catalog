@@ -152,6 +152,77 @@ class GeminiSleeveClient:
                 "schema": schema,
             },
         }
+        return self._send(payload, "sleeve identification")
+
+    def propose_durations(
+        self,
+        *,
+        album: str,
+        artist: str,
+        tracks: list[str],
+        release_description: str = "",
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise GeminiMissingConfigurationError(
+                "Gemini fallback is not configured on this server"
+            )
+        track_payload = [{"position": index, "title": title} for index, title in enumerate(tracks, 1)]
+        prompt = (
+            "Research reference timings for this exact album tracklist. "
+            f"Album: {album}. Artist: {artist}. "
+            f"Release context: {release_description or 'not specified'}. "
+            f"Required ordered tracks: {json.dumps(track_payload, ensure_ascii=False)}. "
+            "Use Google Search to find corroborating sources. Return every required "
+            "track in the same order and preserve its title exactly. Do not infer "
+            "or guess a duration: when no credible source is found, return 0 for "
+            "duration_ms, low confidence, and explain the limitation. Do not choose "
+            "a physical pressing and do not return pressing identification."
+        )
+        schema = {
+            "type": "object",
+            "properties": {
+                "tracks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "position": {"type": "integer"},
+                            "title": {"type": "string"},
+                            "duration_ms": {"type": "integer"},
+                            "confidence": {
+                                "type": "string",
+                                "enum": ["high", "medium", "low"],
+                            },
+                            "source_url": {"type": "string"},
+                            "notes": {"type": "string"},
+                        },
+                        "required": [
+                            "position",
+                            "title",
+                            "duration_ms",
+                            "confidence",
+                            "source_url",
+                            "notes",
+                        ],
+                    },
+                },
+            },
+            "required": ["tracks"],
+        }
+        payload = {
+            "model": self.model,
+            "store": False,
+            "input": [{"type": "text", "text": prompt}],
+            "tools": [{"type": "google_search"}],
+            "response_format": {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema,
+            },
+        }
+        return self._send(payload, "duration proposal")
+
+    def _send(self, payload: dict[str, Any], description: str) -> dict[str, Any]:
         request = Request(
             self.endpoint,
             data=json.dumps(payload).encode("utf-8"),
@@ -210,7 +281,7 @@ class GeminiSleeveClient:
             parsed = _interaction_model_text(result)
         if not isinstance(parsed, dict):
             raise GeminiMalformedResponseError(
-                "Gemini returned no usable sleeve identification"
+                f"Gemini returned no usable {description}"
             )
         return parsed
 

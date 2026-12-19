@@ -107,6 +107,8 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('safeText(locationSection, "h3", "Location");', javascript)
         self.assertIn("Fill missing durations from MusicBrainz", javascript)
         self.assertIn("No durations or pressing data were changed.", javascript)
+        self.assertIn("Ask Gemini for reviewed timings", javascript)
+        self.assertIn("Apply reviewed timings", javascript)
         self.assertIn("/durations/musicbrainz", javascript)
         self.assertIn("Delete copy", javascript)
         self.assertIn("Select for playback", javascript)

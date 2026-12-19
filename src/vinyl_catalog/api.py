@@ -44,7 +44,13 @@ from .musicbrainz import (
     find_matching_release,
 )
 from .gemini import (
+    GeminiAuthenticationError,
+    GeminiError,
+    GeminiMalformedResponseError,
+    GeminiMissingConfigurationError,
+    GeminiRateLimitError,
     GeminiSleeveClient,
+    GeminiUnavailableError,
 )
 from .home_assistant import (
     HomeAssistantDiscoveryError,
@@ -422,7 +428,16 @@ class SideResponse(ResponseModel):
     identifiers: list[IdentifierResponse] = Field(default_factory=list)
 
 
-CatalogDurationSource = Literal["discogs", "musicbrainz"]
+CatalogDurationSource = Literal["discogs", "musicbrainz", "gemini_reviewed"]
+
+
+class GeminiDurationInput(RequestModel):
+    track_id: str = Field(min_length=1)
+    duration_ms: int = Field(gt=0, le=3_600_000)
+
+
+class GeminiDurationsApply(RequestModel):
+    tracks: list[GeminiDurationInput] = Field(min_length=1)
 
 
 class TrackCreate(RequestModel):
@@ -1065,6 +1080,31 @@ def create_app(
         if app.state.gemini_client is None:
             app.state.gemini_client = GeminiSleeveClient()
         return app.state.gemini_client
+
+    def gemini_error_response(error: GeminiError) -> JSONResponse:
+        if isinstance(error, GeminiMissingConfigurationError):
+            return _error_response(
+                503, error.code, "Gemini fallback is not configured on this server."
+            )
+        if isinstance(error, GeminiAuthenticationError):
+            return _error_response(
+                502, error.code, "Gemini authentication failed on the server."
+            )
+        if isinstance(error, GeminiRateLimitError):
+            return _error_response(
+                429, error.code, "Gemini request limit was reached; try again later."
+            )
+        if isinstance(error, GeminiMalformedResponseError):
+            return _error_response(
+                502, error.code, "Gemini returned an invalid timing proposal."
+            )
+        if isinstance(error, GeminiUnavailableError):
+            return _error_response(
+                503, error.code, "Gemini timing lookup is temporarily unavailable."
+            )
+        return _error_response(
+            502, error.code, "Gemini timing lookup failed."
+        )
 
     def vision_error_response(error: VisionError) -> JSONResponse:
         if isinstance(error, VisionMissingConfigurationError):
@@ -1807,6 +1847,116 @@ def create_app(
                 for track in updated_tracks
             ],
             "candidates": [],
+        }
+
+    @router.post(
+        "/releases/{release_id}/durations/gemini",
+        summary="Propose missing track durations from Gemini for review",
+    )
+    def propose_gemini_durations(
+        release_id: str, service: CatalogService = service_dep
+    ):
+        release = service.get_release(release_id)
+        album = service.get_album(release["album_id"])
+        artist_names = [
+            credit.get("credited_name") or credit["artist"]["canonical_name"]
+            for credit in service.list_album_artists(album["album_id"])
+        ]
+        local_tracks = []
+        for disc in service.list_discs(release_id):
+            for side in service.list_sides(disc["disc_id"]):
+                local_tracks.extend(service.list_tracks(side["side_id"]))
+        missing_tracks = [
+            track for track in local_tracks
+            if track["catalog_duration_ms"] is None
+        ]
+        if not missing_tracks:
+            return {
+                "status": "no_missing_durations",
+                "message": "All tracks already have catalog durations.",
+                "tracks": [],
+            }
+        try:
+            raw = gemini_provider().propose_durations(
+                album=album["title"],
+                artist=", ".join(artist_names),
+                tracks=[track["title"] for track in missing_tracks],
+                release_description=release.get("release_description") or "",
+            )
+        except GeminiError as error:
+            return gemini_error_response(error)
+        proposed = raw.get("tracks")
+        if not isinstance(proposed, list) or len(proposed) != len(missing_tracks):
+            return _error_response(
+                502,
+                "gemini_malformed_response",
+                "Gemini did not return one proposal per missing track.",
+            )
+        tracks = []
+        for expected, item in zip(missing_tracks, proposed):
+            if not isinstance(item, dict) or item.get("title") != expected["title"]:
+                return _error_response(
+                    502,
+                    "gemini_malformed_response",
+                    "Gemini changed the required track order or titles.",
+                )
+            duration_ms = item.get("duration_ms")
+            if (
+                isinstance(duration_ms, bool)
+                or not isinstance(duration_ms, int)
+                or not 0 <= duration_ms <= 3_600_000
+            ):
+                continue
+            if duration_ms == 0:
+                continue
+            tracks.append({
+                "track_id": expected["track_id"],
+                "title": expected["title"],
+                "duration_ms": duration_ms,
+                "confidence": item.get("confidence"),
+                "source_url": item.get("source_url"),
+                "notes": item.get("notes"),
+            })
+        return {
+            "status": "review_required",
+            "message": (
+                f"Review {len(tracks)} Gemini timing proposal(s) before applying."
+                if tracks
+                else "Gemini found no credible timings to propose."
+            ),
+            "tracks": tracks,
+        }
+
+    @router.post(
+        "/releases/{release_id}/durations/gemini/apply",
+        summary="Apply reviewed Gemini duration proposals",
+    )
+    def apply_gemini_durations(
+        release_id: str,
+        body: GeminiDurationsApply,
+        service: CatalogService = service_dep,
+    ):
+        updates = {track.track_id: track.duration_ms for track in body.tracks}
+        updated_tracks = service.fill_missing_catalog_durations(
+            release_id, updates, source="gemini_reviewed"
+        )
+        return {
+            "status": "updated" if updated_tracks else "no_changes",
+            "message": (
+                f"Applied {len(updated_tracks)} reviewed Gemini duration(s)."
+                if updated_tracks
+                else "No durations were changed."
+            ),
+            "updated_track_count": len(updated_tracks),
+            "updated_tracks": [
+                {
+                    "track_id": track["track_id"],
+                    "title": track["title"],
+                    "catalog_duration_ms": track["catalog_duration_ms"],
+                    "catalog_duration_source": track["catalog_duration_source"],
+                }
+                for track in updated_tracks
+            ],
         }
 
     @router.get(

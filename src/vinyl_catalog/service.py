@@ -1400,9 +1400,10 @@ class CatalogService:
             None,
             "discogs",
             "musicbrainz",
+            "gemini_reviewed",
         ):
             raise ValidationError(
-                "catalog_duration_source must be 'discogs' or 'musicbrainz'"
+                "catalog_duration_source is not supported"
             )
         if merged["catalog_duration_ms"] is None:
             if merged["catalog_duration_source"] is not None:
@@ -1439,7 +1440,11 @@ class CatalogService:
         return self.get_track(track_id)
 
     def fill_missing_catalog_durations(
-        self, release_id: str, durations: Mapping[str, object]
+        self,
+        release_id: str,
+        durations: Mapping[str, object],
+        *,
+        source: str = "musicbrainz",
     ) -> List[Dict[str, object]]:
         if not isinstance(durations, Mapping):
             raise ValidationError("Track durations must be supplied as a mapping")
@@ -1454,6 +1459,8 @@ class CatalogService:
             for track_id, duration in normalized.items()
             if duration is not None
         }
+        if source not in ("musicbrainz", "gemini_reviewed"):
+            raise ValidationError("Track duration source is not supported")
         updated_track_ids = []
         with self._atomic():
             self._require_exists("release", "release_id", release_id, "Release")
@@ -1477,10 +1484,10 @@ class CatalogService:
                         """
                         UPDATE track
                         SET catalog_duration_ms = ?,
-                            catalog_duration_source = 'musicbrainz'
+                            catalog_duration_source = ?
                         WHERE track_id = ? AND catalog_duration_ms IS NULL
                         """,
-                        (duration, track_id),
+                        (duration, source, track_id),
                     )
                     updated_track_ids.append(track_id)
         return [self.get_track(track_id) for track_id in updated_track_ids]

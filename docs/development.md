@@ -289,6 +289,13 @@ changes. Provider errors are returned explicitly. The record detail page
 shows the action only when at least one track lacks a catalog duration.
 Fixture-backed tests do not require network access.
 
+When structured MusicBrainz matching cannot resolve timings, the detail page
+can request a Gemini proposal. Gemini uses Google Search, must preserve the
+exact ordered local track titles, and returns review-only durations with source
+URLs. Catalog writes nothing until the user explicitly applies the proposal.
+Applied values are provenance-labeled `gemini_reviewed` and never change a
+Copy's pressing status or selected release.
+
 ## Mobile cataloging frontend
 
 The same-origin frontend is served by the existing FastAPI application:
