@@ -193,10 +193,10 @@ button:disabled {
 
 .app-header h1 {
   margin: 0;
-  font-family: "Caprasimo", Georgia, serif;
-  font-size: 1.42rem;
-  font-weight: 400;
-  letter-spacing: -0.03em;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1.3rem;
+  font-weight: 820;
+  letter-spacing: -0.035em;
   background: linear-gradient(90deg, #fff, #ffd7df 45%, #c6f3ff);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1221,4 +1221,22 @@ html[data-theme="modern"] .secondary-button {
 html[data-theme="modern"] .theme-switcher button[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(91, 77, 247, 0.14);
+}
+
+html[data-theme="70s"] .app-header {
+  background:
+    linear-gradient(90deg, #ff315f, #ff8e1d 33%, #6b35db 68%, #00c7ce) top / 100% 5px no-repeat,
+    rgba(255, 255, 255, 0.88);
+}
+
+html[data-theme="70s"] .app-header h1 {
+  background: none;
+  color: #13204e;
+  -webkit-text-fill-color: #13204e;
+  text-shadow: none;
+}
+
+html[data-theme="70s"] .settings-button,
+html[data-theme="70s"] .primary-navigation .secondary-button {
+  color: #13204e;
 }
