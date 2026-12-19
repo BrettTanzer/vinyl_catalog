@@ -23,6 +23,7 @@ const state = {
   playbackSelectionKnown: false,
   locations: [],
   devices: [],
+  currentDevice: null,
   loading: false,
 };
 
@@ -248,7 +249,7 @@ async function prepareCoverUpload(file) {
 
 function goToStep(step) {
   const allowed = [
-    "collection", "devices", "find", "candidates", "copy", "complete", "record",
+    "collection", "devices", "device", "find", "candidates", "copy", "complete", "record",
   ];
   if (!allowed.includes(step)) return;
   state.activeStep = step;
@@ -260,7 +261,10 @@ function goToStep(step) {
     else item.removeAttribute("aria-current");
   });
   document.querySelector(".progress").hidden =
-    step === "collection" || step === "record" || step === "devices";
+    step === "collection"
+    || step === "record"
+    || step === "devices"
+    || step === "device";
   clearError();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -968,7 +972,12 @@ async function updateDevice(device, fields, message) {
     state.devices = state.devices.map((item) =>
       item.device_id === updated.device_id ? updated : item
     );
-    renderDevices();
+    if (state.activeStep === "device") {
+      state.currentDevice = updated;
+      renderDeviceDetail(updated);
+    } else {
+      renderDevices();
+    }
     setStatus(message);
   } catch (error) {
     showError(error.message, error.code);
@@ -986,7 +995,7 @@ async function deletePlaybackDevice(device) {
       { method: "DELETE" },
     );
     state.devices = state.devices.filter((item) => item.device_id !== device.device_id);
-    renderDevices();
+    await showDevices();
     setStatus(`${device.name} removed.`);
   } catch (error) {
     showError(error.message, error.code);
@@ -1051,6 +1060,82 @@ function deviceKindLabel(device) {
   }[device.device_type] || device.device_type || "Media player";
 }
 
+function openDevice(device) {
+  state.currentDevice = device;
+  renderDeviceDetail(device);
+  goToStep("device");
+}
+
+function renderDeviceDetail(device) {
+  const container = document.querySelector("#device-detail");
+  container.replaceChildren();
+  const hero = document.createElement("section");
+  hero.className = "device-detail-hero";
+  const icon = document.createElement("div");
+  icon.className = `device-icon device-icon-${device.device_type || "speaker"}`;
+  icon.appendChild(deviceIcon(device.device_type));
+  hero.appendChild(icon);
+  const heading = document.createElement("div");
+  safeText(heading, "p", device.room_name || "Room not assigned", "device-room-label");
+  safeText(heading, "h2", device.name);
+  safeText(heading, "p", deviceKindLabel(device), "device-kind");
+  hero.appendChild(heading);
+  safeText(
+    hero,
+    "span",
+    DEVICE_STATUS_LABELS[device.status] || device.status,
+    `device-status device-status-${device.status}`,
+  );
+  container.appendChild(hero);
+
+  const overview = document.createElement("section");
+  overview.className = "record-section";
+  safeText(overview, "h3", "HomeView");
+  if (device.usable && device.home_assistant_entity_id !== "media_player.living_room_homeview") {
+    const groupButton = safeText(
+      overview,
+      "button",
+      device.in_homeview_group ? "Remove from HomeView" : "Add to HomeView",
+      device.in_homeview_group ? "secondary-button" : "primary-button",
+    );
+    groupButton.type = "button";
+    groupButton.addEventListener("click", async () => {
+      await setHomeViewGroup(device, !device.in_homeview_group);
+      const refreshed = state.devices.find((item) => item.device_id === device.device_id);
+      if (refreshed) openDevice(refreshed);
+    });
+  } else if (device.home_assistant_entity_id === "media_player.living_room_homeview") {
+    safeText(overview, "p", "HomeView is the fixed Turntable coordinator.");
+  } else {
+    safeText(overview, "p", DEVICE_STATUS_LABELS[device.status] || device.status);
+  }
+  container.appendChild(overview);
+
+  const details = document.createElement("section");
+  details.className = "record-section";
+  safeText(details, "h3", "Details and pairing");
+  safeText(details, "p", `Room: ${device.room_name || "Not assigned"}`, "metadata");
+  safeText(details, "p", `Type: ${deviceKindLabel(device)}`, "metadata");
+  if (device.manufacturer) safeText(details, "p", `Brand: ${device.manufacturer}`, "metadata");
+  if (device.model && device.device_type !== "television") {
+    safeText(details, "p", `Model: ${device.model}`, "metadata");
+  }
+  safeText(details, "p", `Home Assistant: ${device.home_assistant_entity_id || "Not linked"}`, "metadata");
+  safeText(details, "p", `Music Assistant: ${device.music_assistant_player_id || "Not linked"}`, "metadata");
+  if (device.notes) safeText(details, "p", device.notes);
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+  addDeviceToggle(actions, device, "discovered", "Discovered");
+  addDeviceToggle(actions, device, "home_assistant_paired", "HA paired");
+  addDeviceToggle(actions, device, "music_assistant_paired", "MA paired");
+  addDeviceToggle(actions, device, "enabled", "Enabled");
+  const remove = safeText(actions, "button", "Remove", "danger-button");
+  remove.type = "button";
+  remove.addEventListener("click", () => deletePlaybackDevice(device));
+  details.appendChild(actions);
+  container.appendChild(details);
+}
+
 function renderDevices() {
   const results = document.querySelector("#device-results");
   results.replaceChildren();
@@ -1060,22 +1145,31 @@ function renderDevices() {
   state.devices.forEach((device) => {
     const card = document.createElement("article");
     card.className = "device-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", `Open ${device.name} details`);
+    card.addEventListener("click", () => openDevice(device));
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDevice(device);
+      }
+    });
     const icon = document.createElement("div");
     icon.className = `device-icon device-icon-${device.device_type || "speaker"}`;
     icon.appendChild(deviceIcon(device.device_type));
     card.appendChild(icon);
     const heading = document.createElement("div");
     heading.className = "device-card-heading";
+    safeText(heading, "p", device.room_name || "Room not assigned", "device-room-label");
     safeText(heading, "h3", device.name);
-    safeText(
-      heading,
-      "span",
-      DEVICE_STATUS_LABELS[device.status] || device.status,
-      `device-status device-status-${device.status}`,
-    );
+    const status = document.createElement("span");
+    status.className = `device-status-icon device-status-${device.status}`;
+    status.setAttribute("aria-label", DEVICE_STATUS_LABELS[device.status] || device.status);
+    status.title = DEVICE_STATUS_LABELS[device.status] || device.status;
+    status.textContent = device.in_homeview_group ? "●" : "○";
+    heading.appendChild(status);
     card.appendChild(heading);
-    safeText(card, "p", deviceKindLabel(device), "device-kind");
-    if (device.room_name) safeText(card, "p", `Room: ${device.room_name}`, "metadata");
     if (
       device.usable
       && device.home_assistant_entity_id !== "media_player.living_room_homeview"
@@ -1090,31 +1184,12 @@ function renderDevices() {
       groupButton.setAttribute("aria-pressed", device.in_homeview_group ? "true" : "false");
       groupButton.addEventListener(
         "click",
-        () => setHomeViewGroup(device, !device.in_homeview_group),
+        (event) => {
+          event.stopPropagation();
+          setHomeViewGroup(device, !device.in_homeview_group);
+        },
       );
     }
-    const details = document.createElement("details");
-    details.className = "device-details";
-    safeText(details, "summary", "Details and pairing");
-    safeText(details, "p", `Type: ${deviceKindLabel(device)}`, "metadata");
-    if (device.manufacturer) safeText(details, "p", `Brand: ${device.manufacturer}`, "metadata");
-    if (device.model && device.device_type !== "television") {
-      safeText(details, "p", `Model: ${device.model}`, "metadata");
-    }
-    safeText(details, "p", `Home Assistant: ${device.home_assistant_entity_id || "Not linked"}`, "metadata");
-    safeText(details, "p", `Music Assistant: ${device.music_assistant_player_id || "Not linked"}`, "metadata");
-    if (device.notes) safeText(details, "p", device.notes);
-    const actions = document.createElement("div");
-    actions.className = "card-actions";
-    addDeviceToggle(actions, device, "discovered", "Discovered");
-    addDeviceToggle(actions, device, "home_assistant_paired", "HA paired");
-    addDeviceToggle(actions, device, "music_assistant_paired", "MA paired");
-    addDeviceToggle(actions, device, "enabled", "Enabled");
-    const remove = safeText(actions, "button", "Remove", "danger-button");
-    remove.type = "button";
-    remove.addEventListener("click", () => deletePlaybackDevice(device));
-    details.appendChild(actions);
-    card.appendChild(details);
     results.appendChild(card);
   });
 }
@@ -2336,6 +2411,7 @@ document.querySelector("#return-to-collection").addEventListener("click", showCo
 document.querySelector("#record-back-to-collection").addEventListener("click", showCollection);
 document.querySelector("#catalog-another").addEventListener("click", resetWorkflow);
 document.querySelector("#record-catalog-another").addEventListener("click", resetWorkflow);
+document.querySelector("#device-back-to-settings").addEventListener("click", showDevices);
 
 const savedCollectionSort = window.localStorage.getItem(COLLECTION_SORT_KEY);
 if ([
