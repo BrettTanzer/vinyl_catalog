@@ -871,16 +871,16 @@ function renderCollection() {
     const isSelected = state.playbackVinylId === item.vinyl_id;
     const playbackButton = safeText(
       actions, "button",
-      isSelected ? "Clear playing selection" : "Select for playback",
+      "Select",
       "secondary-button"
     );
     playbackButton.type = "button";
     playbackButton.disabled = !state.playbackSelectionKnown;
     playbackButton.addEventListener("click", () => selectForPlayback(item.vinyl_id, isSelected));
-    const viewButton = safeText(actions, "button", "Details", "primary-button");
+    const viewButton = safeText(actions, "button", "Details", "secondary-button");
     viewButton.type = "button";
     viewButton.addEventListener("click", () => openCatalogRecord(item.vinyl_id));
-    const refineButton = safeText(actions, "button", "Refine pressing", "secondary-button");
+    const refineButton = safeText(actions, "button", "Refine", "secondary-button");
     refineButton.type = "button";
     refineButton.addEventListener("click", () => openCatalogRecord(item.vinyl_id, true));
     const deleteButton = safeText(actions, "button", "Delete", "danger-button");

@@ -907,13 +907,18 @@ textarea { resize: vertical; }
 }
 
 .card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   margin-top: 10px;
 }
 
-.card-actions button { min-height: 44px; }
+.collection-card .card-actions button {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 5px;
+  font-size: 0.78rem;
+}
 
 .candidate-select {
   display: grid;

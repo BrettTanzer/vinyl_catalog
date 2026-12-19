@@ -118,7 +118,11 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("track.source_url ? ` — ${track.source_url}` : \"\"", javascript)
         self.assertIn("/durations/musicbrainz", javascript)
         self.assertIn("Delete copy", javascript)
-        self.assertIn("Select for playback", javascript)
+        self.assertIn('"Select"', javascript)
+        self.assertIn("grid-template-columns: repeat(4, minmax(0, 1fr))", css)
+        self.assertIn('"Details"', javascript)
+        self.assertIn('"Refine"', javascript)
+        self.assertNotIn("Select for playback", javascript)
         self.assertIn("/api/playback/selection", javascript)
         self.assertIn("/api/copies/${encodeURIComponent(record.copy.copy_id)}", javascript)
 
