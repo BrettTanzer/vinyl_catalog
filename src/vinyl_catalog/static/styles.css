@@ -1114,11 +1114,27 @@ textarea { resize: vertical; }
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
+  border-color: #293b50;
+  background: #293b50;
+  color: #fff;
 }
 
 .collection-card .danger-button {
+  border-color: #8f2033;
+  background: #8f2033;
+  color: #fff;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.collection-card .secondary-button:hover {
+  border-color: #18283a;
+  background: #18283a;
+}
+
+.collection-card .danger-button:hover {
+  border-color: #74172a;
+  background: #74172a;
 }
 
 .candidate-select {
