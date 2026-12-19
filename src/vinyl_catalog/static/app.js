@@ -135,6 +135,25 @@ function safeExternalUrl(value) {
   }
 }
 
+async function setHomeViewGroup(device, joined) {
+  clearError();
+  setStatus(joined ? "Adding player to HomeView..." : "Returning player to its queue...", true);
+  try {
+    await apiRequest("/api/playback/group", {
+      method: "POST",
+      body: JSON.stringify({
+        entity_id: device.home_assistant_entity_id,
+        joined,
+      }),
+    });
+    await showDevices();
+    setStatus(joined ? `${device.name} added to HomeView.` : `${device.name} removed from HomeView.`);
+  } catch (error) {
+    showError(error.message, error.code);
+    setStatus("");
+  }
+}
+
 function catalogImageUrl(image) {
   const externalUrl = safeExternalUrl(image?.external_url);
   if (externalUrl) return externalUrl;
@@ -1046,6 +1065,23 @@ function renderDevices() {
     card.appendChild(heading);
     safeText(card, "p", deviceKindLabel(device), "device-kind");
     if (device.room_name) safeText(card, "p", `Room: ${device.room_name}`, "metadata");
+    if (
+      device.usable
+      && device.home_assistant_entity_id !== "media_player.living_room_homeview"
+    ) {
+      const groupButton = safeText(
+        card,
+        "button",
+        device.in_homeview_group ? "Remove from HomeView" : "Add to HomeView",
+        device.in_homeview_group ? "secondary-button" : "primary-button",
+      );
+      groupButton.type = "button";
+      groupButton.setAttribute("aria-pressed", device.in_homeview_group ? "true" : "false");
+      groupButton.addEventListener(
+        "click",
+        () => setHomeViewGroup(device, !device.in_homeview_group),
+      );
+    }
     const details = document.createElement("details");
     details.className = "device-details";
     safeText(details, "summary", "Details and pairing");

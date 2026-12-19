@@ -165,7 +165,10 @@ class CatalogAPITests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/playback/devices").json(), [])
 
     @patch("vinyl_catalog.api.discover_media_players")
-    def test_playback_devices_are_discovered_from_home_assistant(self, discover):
+    @patch("vinyl_catalog.api.set_homeview_group")
+    def test_playback_devices_are_discovered_from_home_assistant(
+        self, set_group, discover
+    ):
         discover.return_value = [
             {
                 "name": "Bedroom",
@@ -176,6 +179,7 @@ class CatalogAPITests(unittest.TestCase):
                 "home_assistant_paired": True,
                 "music_assistant_paired": True,
                 "enabled": True,
+                "in_homeview_group": False,
                 "notes": "Ready in Home Assistant and Music Assistant.",
             },
             {
@@ -187,6 +191,7 @@ class CatalogAPITests(unittest.TestCase):
                 "home_assistant_paired": True,
                 "music_assistant_paired": False,
                 "enabled": True,
+                "in_homeview_group": False,
                 "notes": "Pair in Music Assistant to make it usable.",
             },
         ]
@@ -203,6 +208,17 @@ class CatalogAPITests(unittest.TestCase):
             self.client.post("/api/playback/devices/discover").status_code, 200
         )
         self.assertEqual(len(self.client.get("/api/playback/devices").json()), 2)
+        grouped = self.client.post(
+            "/api/playback/group",
+            json={
+                "entity_id": "media_player.bedroom_bedroom",
+                "joined": True,
+            },
+        )
+        self.assertEqual(grouped.status_code, 200)
+        set_group.assert_called_once_with(
+            "media_player.bedroom_bedroom", True
+        )
 
         saved = self.client.put(
             "/api/playback/device-queues",

@@ -51,6 +51,68 @@ def _websocket_lists(token: str) -> tuple[list[dict], list[dict]]:
         socket.close()
 
 
+def _websocket_call_service(
+    token: str, domain: str, service: str, target: dict, service_data: dict | None = None
+) -> None:
+    from websocket import create_connection
+
+    socket = create_connection(
+        "ws://supervisor/core/api/websocket",
+        timeout=10,
+        header=[f"Authorization: Bearer {token}"],
+    )
+    try:
+        if json.loads(socket.recv()).get("type") != "auth_required":
+            raise HomeAssistantDiscoveryError("Home Assistant service call was not challenged.")
+        socket.send(json.dumps({"type": "auth", "access_token": token}))
+        if json.loads(socket.recv()).get("type") != "auth_ok":
+            raise HomeAssistantDiscoveryError("Home Assistant service authentication failed.")
+        message = {
+            "id": 1,
+            "type": "call_service",
+            "domain": domain,
+            "service": service,
+            "target": target,
+        }
+        if service_data is not None:
+            message["service_data"] = service_data
+        socket.send(json.dumps(message))
+        response = json.loads(socket.recv())
+        if not response.get("success"):
+            error = response.get("error", {})
+            raise HomeAssistantDiscoveryError(
+                str(error.get("message") or "Home Assistant service call failed.")
+            )
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        if isinstance(error, HomeAssistantDiscoveryError):
+            raise
+        raise HomeAssistantDiscoveryError("Home Assistant service call failed.") from error
+    finally:
+        socket.close()
+
+
+def set_homeview_group(entity_id: str, joined: bool) -> None:
+    token = os.environ.get("SUPERVISOR_TOKEN", "")
+    if not token:
+        raise HomeAssistantDiscoveryError(
+            "Home Assistant grouping is not available outside the add-on."
+        )
+    if joined:
+        _websocket_call_service(
+            token,
+            "media_player",
+            "join",
+            {"entity_id": "media_player.living_room_homeview"},
+            {"group_members": [entity_id]},
+        )
+    else:
+        _websocket_call_service(
+            token,
+            "media_player",
+            "unjoin",
+            {"entity_id": entity_id},
+        )
+
 def _device_kind(name: str, manufacturer: str, model: str) -> str:
     text = " ".join((name, manufacturer, model)).casefold()
     if "homeview" in text:
@@ -109,6 +171,16 @@ def discover_media_players() -> List[dict]:
         if isinstance(device, dict)
     }
 
+    homeview = next(
+        (
+            entity
+            for entity in payload
+            if isinstance(entity, dict)
+            and entity.get("entity_id") == "media_player.living_room_homeview"
+        ),
+        {},
+    )
+    homeview_members = homeview.get("attributes", {}).get("group_members") or []
     candidates = []
     for entity in payload:
         if not isinstance(entity, dict):
@@ -144,6 +216,7 @@ def discover_media_players() -> List[dict]:
                 "home_assistant_paired": True,
                 "music_assistant_paired": music_assistant_player,
                 "enabled": True,
+                "in_homeview_group": entity_id in homeview_members,
                 "device_type": _device_kind(str(name), manufacturer, model),
                 "manufacturer": manufacturer or None,
                 "model": model or None,

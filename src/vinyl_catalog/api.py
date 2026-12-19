@@ -49,6 +49,7 @@ from .gemini import (
 from .home_assistant import (
     HomeAssistantDiscoveryError,
     discover_media_players,
+    set_homeview_group,
 )
 from .cataloging import (
     build_import_preview,
@@ -200,6 +201,7 @@ class PlaybackDeviceResponse(ResponseModel):
     device_type: Optional[str] = None
     manufacturer: Optional[str] = None
     model: Optional[str] = None
+    in_homeview_group: bool = False
     notes: Optional[str] = None
     created_at: str
     updated_at: str
@@ -212,6 +214,11 @@ class PlaybackQueueUpdate(RequestModel):
 
 class PlaybackQueuesResponse(ResponseModel):
     queues: dict[str, dict[str, object]]
+
+
+class PlaybackGroupUpdate(RequestModel):
+    entity_id: str
+    joined: StrictBool
 
 
 class ArtistAliasCreate(RequestModel):
@@ -1241,11 +1248,37 @@ def create_app(
     ):
         try:
             devices = discover_media_players()
-            return service.sync_playback_devices(devices)
+            synced = service.sync_playback_devices(devices)
+            grouped = {
+                device["home_assistant_entity_id"]: device.get(
+                    "in_homeview_group", False
+                )
+                for device in devices
+            }
+            for device in synced:
+                device["in_homeview_group"] = grouped.get(
+                    device["home_assistant_entity_id"], False
+                )
+            return synced
         except HomeAssistantDiscoveryError as error:
             raise_starlette_error(
                 ValidationError(str(error))
             )
+
+    @router.post(
+        "/playback/group",
+        summary="Join or remove a room from HomeView",
+    )
+    def update_playback_group(body: PlaybackGroupUpdate):
+        if body.entity_id == "media_player.living_room_homeview":
+            raise_starlette_error(
+                ValidationError("HomeView is the fixed Turntable coordinator.")
+            )
+        try:
+            set_homeview_group(body.entity_id, body.joined)
+        except HomeAssistantDiscoveryError as error:
+            raise_starlette_error(ValidationError(str(error)))
+        return {"joined": body.joined}
 
     @router.patch(
         "/playback/devices/{device_id}",
